@@ -6,8 +6,8 @@ import { useAuth } from '../../hooks/useAuth';
 export const AdminLogin: React.FC = () => {
   const navigate = useNavigate();
   const { signIn } = useAuth();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [email, setEmail] = useState('test@admin.com');
+  const [password, setPassword] = useState('admin@admin');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
