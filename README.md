@@ -1,42 +1,130 @@
 # Kavach-X
 
-Kavach-X is a React dashboard and Firebase-backed telemetry prototype. It is not a certified medical device, command-and-control system, or production-ready armed-forces deployment.
+Kavach-X is a Firebase-backed soldier health and equipment monitoring prototype. It provides a live dashboard, alerts, personnel and equipment administration, and an experimental historical Random Forest forecast. It is **not** a certified medical device, command-and-control system, or production-ready military deployment.
+
+## Features
+
+- Live sensor dashboard with device status, vital signs, panic alerts, maps, and soldier profiles.
+- Health-alert and individual soldier detail pages.
+- Analytics views for health, alerts, equipment, and units.
+- Health forecasts from a backend Random Forest service, with explicit status when data is insufficient.
+- Admin-only management for soldiers, equipment, thresholds, panic logs, live feed, map, and export.
+- Firebase Authentication role checks and Realtime Database rules.
+- A separately deployed HTTPS telemetry ingestion function that authenticates devices and validates incoming measurements.
+
+## Application pages
+
+| Path | Purpose | Access |
+| --- | --- | --- |
+| `/` | Soldier and sensor dashboard | Signed-in operator or admin |
+| `/alerts` | Health alerts | Signed-in operator or admin |
+| `/health-forecasts` | Published historical forecasts | Signed-in operator or admin |
+| `/soldier/:id` | Soldier/device detail | Signed-in operator or admin |
+| `/analytics` | Overview analytics | Signed-in operator or admin |
+| `/analytics/health`, `/analytics/alerts` | Health and alert analytics | Signed-in operator or admin |
+| `/analytics/equipment`, `/analytics/units` | Equipment and unit analytics | Signed-in operator or admin |
+| `/settings` | User settings | Signed-in operator or admin |
+| `/login`, `/admin/login` | Firebase sign-in | Public sign-in page |
+| `/admin` | Admin dashboard | Admin claim required |
+| `/admin/live`, `/admin/map`, `/admin/export` | Admin operational views | Admin claim required |
+| `/admin/soldiers`, `/admin/soldiers/new` | View and add roster entries | Admin claim required |
+| `/admin/equipment`, `/admin/settings`, `/admin/panic-logs` | Admin configuration and records | Admin claim required |
+
+Successful sign-in returns to the main dashboard. Administrators can use the **Admin Panel** control in the dashboard header to open the admin area. The **Demo Login** button is rendered only in Vite development mode and uses the local `VITE_DEMO_EMAIL` and `VITE_DEMO_PASSWORD` environment variables. No demo account credentials should be committed or used in production.
+
+## Technology
+
+- **Web app:** React, TypeScript, Vite, React Router, Zustand, Framer Motion, Recharts, Leaflet.
+- **Identity and live data:** Firebase Authentication and Realtime Database.
+- **Backend ingestion:** Firebase Cloud Functions for Firebase, TypeScript, Node.js 22.
+- **Forecasting workers:** Python 3.12, Firebase Admin SDK, pandas, and scikit-learn.
+- **Hosting:** Vercel can build and serve the static web app. Firebase Functions, database rules, and Python workers are deployed separately.
+
+## Architecture and data flow
+
+```text
+Sensor device
+  └─ HTTPS + per-device bearer token
+       └─ ingestTelemetry (Firebase Function, us-central1)
+            ├─ telemetry/{deviceId}/latest
+            └─ telemetryEvents/{deviceId}/{sequence}
+
+Dashboard ── authenticated Firebase reads ──> telemetry, roster, predictions
+Historical Random Forest worker ──> predictions/{deviceId}/historicalLatest
+```
+
+### Realtime Database paths
+
+| Path | Use |
+| --- | --- |
+| `telemetry/{deviceId}/latest` | Canonical latest reading written by the ingestion backend; read by signed-in operators and admins. |
+| `telemetryEvents/{deviceId}/{sequence}` | Verified chronological event history; raw history is admin-readable and used by the forecasting worker. |
+| `data/{deviceId}/Info/Latest` | Legacy compatibility source. The dashboard may display it when canonical data is absent, but marks it stale/unverified. Migrate devices to the gateway. |
+| `admin/soldiers` | Personnel roster joined to telemetry by `deviceId`. Operators can read it; admins can manage it. |
+| `admin/equipment`, `admin/settings/thresholds` | Admin-managed equipment and alert thresholds. |
+| `predictions/{deviceId}/historicalLatest` | Latest per-device forecast published by the historical worker; readable by signed-in operators and admins. |
+
+Database client rules deny root access and direct client telemetry writes. Admin SDK workloads bypass those client rules, so backend credentials must be protected and least-privileged. The legacy `src/services/soldierService.ts` history helper is not the dashboard's active telemetry source.
+
+The dashboard joins a sensor to the existing `admin/soldiers` record with the same device ID; it does not infer personnel details from sensor data. The dashboard has a four-person target display and identifies unmatched devices as unassigned. Keep personnel records limited to operationally necessary fields; do not add contact details, home addresses, or other unnecessary personal data.
 
 ## Local development
 
-1. Install Node.js 24.12 or newer for the dashboard/tooling and Python 3.12 for the predictor. Firebase Functions deploy on Node.js 22.
-2. Copy `.env.example` to `.env` and configure the `VITE_FIREBASE_*` values for a non-production Firebase project. Never commit `.env` files.
-3. Configure Firebase Authentication email/password sign-in and provision trusted accounts with the custom claims `operator: true` or `admin: true` using a privileged, server-side process. The browser cannot assign roles.
-4. For local testing, optionally create `.env.development.local` with a throwaway test user's `VITE_DEMO_EMAIL` and `VITE_DEMO_PASSWORD`. The development-only **Demo Login** button uses normal Firebase sign-in and still requires the account's operator/admin claim. Do not use production accounts or credentials here; these values are available to anyone who can access the local dev server.
-5. Install and start the dashboard:
+### Requirements
+
+- Node.js 24.12.0 as specified by `.nvmrc` (npm is included with Node).
+- Python 3.12 for predictor development and tests.
+- A non-production Firebase project with Realtime Database and email/password Authentication configured.
+- Firebase CLI for emulator and deployment commands.
+
+Firebase Functions use Node.js 22, independently of the web app's Node version.
+
+### Configure and run
+
+1. Copy `.env.example` to `.env.local` and fill in the `VITE_FIREBASE_*` values for your Firebase web app. The optional Google Maps API key enables Google Maps integrations; do not give it unrestricted API access.
+2. Configure Firebase Authentication email/password sign-in. Provision accounts with `operator: true` or `admin: true` Firebase Auth custom claims using a trusted server-side process. The browser cannot grant roles; `admin: true` grants admin access.
+3. Install dependencies and start Vite:
 
    ```sh
    npm ci
    npm run dev
    ```
 
-5. To build and run the focused tests:
+   Vite serves the app at `http://localhost:3000`.
+4. Optional development demo sign-in: create `.env.development.local` with `VITE_DEMO_EMAIL` and `VITE_DEMO_PASSWORD` for a disposable Firebase test account that already has an operator or admin claim. These `VITE_*` values are exposed to the browser. Do not use production credentials or expose the development server to untrusted users.
+5. To install Python dependencies for the predictor and Python tests:
 
    ```sh
-   npm run build
-   npm run functions:test
-   npm run test:python
-   npm run test:rules
+   python -m venv .venv
+   .venv/bin/python -m pip install -r requirements.txt
    ```
 
-## Firebase telemetry
+All `.env*` files other than `.env.example` are gitignored. Do not place service-account credentials, raw device tokens, or other secrets in frontend environment variables.
 
-The browser prefers canonical records at `telemetry/{deviceId}/latest`; direct client writes are denied by `database.rules.json`. For compatibility with existing devices, the dashboard also reads `data/{deviceId}/Info/Latest` for signed-in operators/admins, but labels those values stale/unverified because they lack a trusted server receipt timestamp. Migrate devices to the gateway before relying on live status or alerts. Devices should post version 1 telemetry to the deployed `ingestTelemetry` HTTPS function with:
+### Build and test
 
-- `x-device-id`: provisioned device ID
-- `Authorization: Bearer <unique device token>`
-- JSON body: `schemaVersion`, matching `deviceId`, increasing positive `sequence`, Unix-millisecond `recordedAt`, boolean `panic`, and bounded sensor fields
+```sh
+npm run build            # TypeScript project build and optimized Vite output in dist/
+npm run lint             # ESLint
+npm run functions:test   # Build Functions and run their Node tests
+npm run test:python      # Predictor unit tests (requires requirements.txt dependencies)
+npm run test:rules       # Realtime Database rules tests in the Firebase emulator
+```
 
-Personnel details use the existing `admin/soldiers` roster (`name`, `age`, `rank`, `unit`, `specialty`, `assignment`, and `deviceId`). The dashboard joins each existing roster entry to the sensor with the same device ID; profiles are not inferred from telemetry. Administrators manage this roster through **Admin → Soldiers**. Operators can read the roster for dashboard display, but only admins can write it. Other admin resources remain admin-only. Keep the roster limited to operationally necessary details; do not add contact, home-address, or other unnecessary personal information. Devices without a matching roster entry remain labeled unassigned.
+The rules test uses the Firebase demo project ID `demo-kavachx`; it does not deploy to a real project. CI runs dependency installation/audits, the web build, targeted ESLint, Functions tests, Python tests, and database-rules tests. `npm run preview` locally serves the production build for a smoke test.
 
-The forecast page may show clearly labeled synthetic preview values on matching existing device cards when a real model forecast is unavailable. These previews are not Firebase records, are not model predictions, and are excluded from operational counts and model training.
+## Telemetry ingestion
 
-Provision one high-entropy token per device, store only its SHA-256 digest in the `KAVACHX_DEVICE_TOKEN_HASHES` Functions secret as a JSON map from device ID to digest, and provision its initial sequence state server-side. Do not put raw device tokens in Realtime Database, browser variables, source control, or logs. Deploy rules and functions only after reviewing the target Firebase project and region:
+`functions/src/index.ts` exports the `ingestTelemetry` HTTPS function in `us-central1`. Devices send:
+
+- `x-device-id`: provisioned ID matching `[A-Za-z0-9_-]{1,64}`.
+- `Authorization: Bearer <device-token>`: a unique high-entropy token.
+- JSON body containing `schemaVersion: 1`, the matching `deviceId`, a positive increasing safe-integer `sequence`, Unix-millisecond `recordedAt`, and boolean `panic`.
+- At least one sensor measurement. Optional numeric fields and accepted bounds are: `heartRate` 20–250, `spo2` 50–100, `temp` 20–45, accelerometer `ax/ay/az` -100–100, gyroscope `gxr/gyr/gzr` -2000–2000, `lat` -90–90, `lon` -180–180, and `alt` -1000–10000. Latitude and longitude must be supplied together.
+
+The function validates the device identity, token, schema, timestamp, bounds, and sequence before updating canonical latest data and appending a history event. Store only SHA-256 token digests in the Functions secret `KAVACHX_DEVICE_TOKEN_HASHES`, formatted as a JSON object mapping device IDs to digests. Never store or log raw device tokens. Provision sequence state through the backend.
+
+Before deploying rules or functions, verify the selected Firebase project and review the changes:
 
 ```sh
 npm --prefix functions ci
@@ -44,34 +132,67 @@ npm run functions:build
 firebase deploy --only database,functions
 ```
 
-Set Firebase Auth custom claims through a separately protected administrative workflow; never expose service-account credentials or claim-setting code to the browser. The default database rules deny root reads and writes; signed-in operator/admin claims grant telemetry reads, and admin claims grant event-history reads.
+Set Firebase Auth custom claims using a separately protected administrative workflow. Never expose service-account credentials or claim-setting code to the browser.
 
-## Predictor service
+## Forecasting
 
-`src/Predictions/heartbeat_predictor.py` uses Application Default Credentials; it does not load a service-account JSON file. Run it only with a workload identity or an explicitly configured least-privilege service identity that can read telemetry and write predictions. Configure `KAVACHX_FIREBASE_DATABASE_URL`, `KAVACHX_DEVICE_ID`, `KAVACHX_MODEL_PATH`, and `KAVACHX_MODEL_SHA256` in the predictor's service environment. The model's SHA-256 must come from an independently trusted release process; calculating a digest from an unverified artifact does not establish trust. Python dependencies are pinned in `requirements.txt`.
+### Historical Random Forest
 
-The predictor rejects missing, out-of-range, stale, or mismatched telemetry instead of substituting zeroes. Safety thresholds and model output have not been clinically validated; predictions must not be used as the sole basis for medical or operational decisions.
-
-## Historical Random Forest forecasts
-
-The authenticated **Health Forecasts** page displays forecasts published by `src/Predictions/historical_risk_predictor.py`. Run one process per canonical device with Application Default Credentials and `KAVACHX_FIREBASE_DATABASE_URL` / `KAVACHX_DEVICE_ID` configured. The service reads that device's `telemetryEvents` history and publishes only its latest forecast to `predictions/{deviceId}/historicalLatest`; it does not load or deserialize a model artifact.
-
-The service trains three Random Forest regressors on windows of the previous five valid heart-rate, oxygen, and temperature readings, forecasting the next received reading. It requires at least 30 chronological training windows and a later validation set (at least 8 windows at the minimum data size; 38 total, normally 43 consecutive records). A device with less usable history receives an explicit insufficient-history status instead of a fabricated forecast. The latest chronological holdout MAE for each sensor is published with a forecast. Risk labels are derived from the existing safety thresholds applied to forecast values; these thresholds and forecasts are not clinically validated.
-
-Legacy `data/{deviceId}/Info/Latest` records are intentionally excluded: they do not provide trusted event timestamps or a verified sequence. Use the authenticated ingestion gateway to build usable history. The database rules index event history by sequence and allow operators to read their per-device prediction output, while raw `telemetryEvents` remain admin-only. Review and deploy the updated rules before enabling the service. Because the Firebase Admin SDK bypasses Realtime Database client rules, run the predictor only as a controlled backend workload and protect its credentials.
-
-Start a configured device worker with:
+`src/Predictions/historical_risk_predictor.py` reads verified event history for one configured canonical device and publishes its latest result to `predictions/{deviceId}/historicalLatest`. Run one worker process per device with Application Default Credentials and `KAVACHX_FIREBASE_DATABASE_URL` and `KAVACHX_DEVICE_ID` set:
 
 ```sh
 python -m src.Predictions.historical_risk_predictor
 ```
 
-## Before any operational deployment
+The worker trains three Random Forest regressors using windows of the previous five valid heart-rate, oxygen, and temperature readings to estimate the next received reading. It requires at least 30 chronological training windows and a later validation set (at least 8 validation windows at the minimum size; normally 43 consecutive valid records total). It publishes validation MAE alongside the forecasts and reports an explicit insufficient-history status when there is not enough data. Risk labels apply configured safety thresholds to predicted values; this is experimental, not clinically validated.
 
-- Rotate/revoke any service-account key that was ever present in a developer workspace or repository history. Removing a local file does not revoke the credential.
-- Test database rules and Functions behavior in Firebase emulators and the intended project; provision and rotate device tokens using an audited secret-management process.
-- Add identity hardening, MFA, monitoring, rate limits, retention/backup controls, incident response, device attestation, and a reviewed offline/degraded-mode design.
-- Conduct independent threat modeling, penetration testing, privacy/legal review, clinical validation, reliability testing, and applicable security/accreditation review.
-- Validate the predictor against the exact approved model artifact and pinned runtime before enabling it.
+Legacy readings are excluded because they lack a trusted receipt timestamp and verified sequence. The forecast page can show clearly labeled synthetic previews on existing device cards when no real forecast is available. Those previews are not Firebase data, model output, or operational measurements and are excluded from model training and operational counts.
 
-This repository supplies implementation foundations only. It does not configure a Firebase project, provision accounts/devices, rotate credentials, or certify the system for safety-critical use.
+### Heartbeat model worker
+
+`src/Predictions/heartbeat_predictor.py` uses Firebase Application Default Credentials and validates telemetry before inference. It requires `KAVACHX_FIREBASE_DATABASE_URL`, `KAVACHX_DEVICE_ID`, `KAVACHX_MODEL_PATH`, and `KAVACHX_MODEL_SHA256`; `KAVACHX_LOG_LEVEL` is optional. The model artifact is **not included** in the repository. Supply an artifact from a trusted release process and verify its SHA-256 against an independently trusted value. Computing a hash from an unverified artifact does not establish trust.
+
+Run Python workers only as controlled backend workloads with a workload identity or least-privilege service identity that can read telemetry and write predictions. The Firebase Admin SDK bypasses client database rules.
+
+## Deployment
+
+### Vercel web app
+
+- Framework preset: **Vite**.
+- Build command: `npm run build`.
+- Output directory: `dist`.
+- Configure the `VITE_FIREBASE_*` web-app values in the Vercel project's environment settings. Add `VITE_GOOGLE_MAPS_API_KEY` only if needed, with API and referrer restrictions.
+- The Vercel build deploys only the frontend. It does not deploy Firebase Functions, Realtime Database rules, or Python workers.
+
+Never add device tokens, service-account credentials, model secrets, or demo-account passwords to Vercel `VITE_*` variables. Vite embeds these values in browser-delivered assets. Demo Login is intentionally unavailable in production builds.
+
+### Firebase backend
+
+Deploy database rules and Functions separately after selecting and verifying the intended Firebase project. Functions deploy on Node.js 22; Python predictors need their own controlled runtime and identity. Test rules and ingestion against emulators and the intended project before enabling devices.
+
+## Project layout
+
+```text
+src/
+  admin/                 Admin layout, route guard, and admin pages
+  components/             Shared dashboard, layout, and alert UI
+  contexts/               Authentication provider
+  pages/                  Dashboard, alerts, analytics, forecasts, settings
+  Predictions/            Python prediction workers and tests
+  services/               Firebase and soldier-data services
+  types/                  Shared TypeScript domain and telemetry types
+  utils/                  Data normalization and personnel parsing
+functions/
+  src/                    HTTPS ingestion, authentication, and validation
+database.rules.json       Realtime Database access rules and indexes
+test/                     Realtime Database rules tests
+requirements.txt          Python predictor dependencies
+```
+
+## Safety, security, and privacy
+
+- This prototype is not a medical device and has not been clinically validated. Never use its predictions as the sole basis for medical, personnel, or operational decisions.
+- Rotate any credential that has been exposed in source control or a shared workspace. Deleting a credential from the current file does not remove it from Git history or invalidate it.
+- Use non-production Firebase accounts for local development. Restrict database access with reviewed rules; use MFA, monitoring, rate limiting, retention and backup policies, incident response, device attestation, and an offline/degraded-mode plan before operational use.
+- Conduct independent threat modeling, penetration testing, privacy/legal review, reliability testing, clinical validation, and any required security/accreditation review.
+- This repository does not provision Firebase projects, users, devices, credentials, or trusted model artifacts and does not certify the system for safety-critical use.
