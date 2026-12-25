@@ -1,4 +1,4 @@
-import { ref, get, child } from 'firebase/database';
+import { ref, get } from 'firebase/database';
 import { db } from '../config/firebase';
 import type { Soldier } from '../types/soldier';
 
@@ -65,6 +65,7 @@ const transformSoldierData = (data: any, id: string): Soldier => {
     rank: data.rank || 'PVT',
     unit: data.unit || 'Unknown Unit',
     status: data.status || 'healthy',
+    dataState: data.dataState === 'stale' || data.dataState === 'invalid' ? data.dataState : 'online',
     vitalSigns: {
       heartRate: data.vitalSigns?.heartRate || data.heartRate || 70,
       bodyTemperature: data.vitalSigns?.bodyTemperature || data.bodyTemperature || 37.0,
@@ -76,6 +77,29 @@ const transformSoldierData = (data: any, id: string): Soldier => {
         : data.timestamp 
         ? new Date(data.timestamp)
         : new Date(),
+    },
+    sensorData: {
+      ax: data.sensorData?.ax ?? Number.NaN,
+      ay: data.sensorData?.ay ?? Number.NaN,
+      az: data.sensorData?.az ?? Number.NaN,
+      gxr: data.sensorData?.gxr ?? Number.NaN,
+      gyr: data.sensorData?.gyr ?? Number.NaN,
+      gzr: data.sensorData?.gzr ?? Number.NaN,
+      lat: data.sensorData?.lat ?? data.location?.latitude ?? data.latitude ?? 0,
+      lon: data.sensorData?.lon ?? data.location?.longitude ?? data.longitude ?? 0,
+      alt: data.sensorData?.alt ?? data.location?.altitude ?? data.altitude ?? 0,
+      heartRate: data.sensorData?.heartRate ?? data.vitalSigns?.heartRate ?? data.heartRate ?? 70,
+      spo2: data.sensorData?.spo2 ?? data.vitalSigns?.bloodOxygen ?? data.bloodOxygen ?? 98,
+      temp: data.sensorData?.temp ?? data.vitalSigns?.bodyTemperature ?? data.bodyTemperature ?? 37.0,
+      panic: data.sensorData?.panic === true || data.sensorData?.panic === 1 || data.panic === true || data.panic === 1 ? 1 : 0,
+      timestamp: data.sensorData?.timestamp
+        ? new Date(data.sensorData.timestamp)
+        : data.vitalSigns?.timestamp
+        ? new Date(data.vitalSigns.timestamp)
+        : data.timestamp
+        ? new Date(data.timestamp)
+        : new Date(),
+      soldierID: data.sensorData?.soldierID || data.id || id,
     },
     equipment: Array.isArray(data.equipment) 
       ? data.equipment.map((item: any) => ({
