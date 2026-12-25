@@ -12,6 +12,50 @@ Kavach-X is a Firebase-backed soldier health and equipment monitoring prototype.
 - Firebase Authentication role checks and Realtime Database rules.
 - A separately deployed HTTPS telemetry ingestion function that authenticates devices and validates incoming measurements.
 
+## IDEX Open Challenge proposal
+
+### Proposed solution
+
+Soldiers operating in extreme and remote environments, especially high-altitude glacial regions, face harsh weather, limited communications, and delayed access to medical assistance. A fall, injury, or sudden health emergency may go unnoticed if the soldier cannot call for help.
+
+KavachX proposes a vest-integrated wearable that continuously monitors heart rate, blood oxygen saturation (SpO₂), temperature, movement, and GPS location. A dedicated panic button lets the soldier raise an emergency alert independently of any machine-learning result. An ESP32-based wearable is intended to send readings over a long-range LoRa link to a receiving station, avoiding dependence on cellular or internet connectivity for the wearable-to-station link. The station is intended to analyze incoming readings and present health status, device connectivity, alerts, and the last available location to authorized personnel.
+
+The longer-term goal is to build on the existing proof of concept with hardware optimization, wearable integration, model validation, and supervised field trials. The intended benefits are earlier identification of possible health risks, reduced emergency-response delays, better situational awareness, and improved safety and readiness in challenging environments.
+
+This is the proposed field-system architecture, not a claim that the repository already contains or deploys the wearable hardware:
+
+```text
+Vest sensors + panic button + GPS
+  └─ ESP32 wearable
+       └─ SX1278 / RA-02 LoRa link (prototype target: 433 MHz)
+            └─ ESP32 receiving station / gateway
+                 ├─ Local monitoring and risk-assessment interface
+                 └─ Optional Firebase synchronization
+```
+
+The current web application and backend paths documented below are the software proof of concept. This repository does not currently include ESP32 firmware, LoRa gateway firmware, hardware wiring diagrams, or field-trial results. Its Firebase HTTPS ingestion path is not itself a LoRa or offline receiver.
+
+### Proposed technologies
+
+| Technology | Intended role |
+| --- | --- |
+| ESP32 | Main controller for the wearable and, in the proposed receiver design, the gateway. |
+| MAX30102 | Optical heart-rate and SpO₂ estimation. |
+| DS18B20 | Temperature measurement for identifying abnormal changes. |
+| MPU6050 | Acceleration and angular-velocity measurements for movement and position-related analysis. |
+| SX1278 / RA-02 LoRa module | Long-range wearable-to-receiver communications; the prototype proposal specifies 433 MHz. |
+| NEO-6M GPS | Latitude, longitude, and altitude for the soldier's last known position. |
+| Panic button | Manual emergency trigger independent of the AI/ML prediction. |
+| Python and scikit-learn Random Forest | Proposed sensor anomaly/emergency analysis. The proposal describes ten sensor input parameters; see the current implementation distinction under [Forecasting](#forecasting). |
+
+### Proposed deliverables and repository status
+
+| Deliverable | Intended contents | Current repository status |
+| --- | --- | --- |
+| Wearable prototype | Vest-mounted sensor unit, ESP32 firmware, GPS, panic button, LoRa transmitter, wiring diagram, and component list. | Hardware, firmware, wiring diagram, and component list are not included. |
+| Receiver and monitoring dashboard | ESP32 gateway, local monitoring interface, optional Firebase synchronization, per-device status, alert history, last known location, and prototype risk assessment. | The web dashboard and Firebase-backed software are present; the LoRa receiver, ESP32 gateway, and offline local interface are not included. |
+| Test and evaluation | Test procedures, anonymized results, model evaluation, known limitations, setup instructions, and operator guide. | Automated software tests and setup/limitations documentation are present. No anonymized field-trial results or validated operational model evaluation are included. |
+
 ## Application pages
 
 | Path | Purpose | Access |
@@ -145,6 +189,8 @@ python -m src.Predictions.historical_risk_predictor
 ```
 
 The worker trains three Random Forest regressors using windows of the previous five valid heart-rate, oxygen, and temperature readings to estimate the next received reading. It requires at least 30 chronological training windows and a later validation set (at least 8 validation windows at the minimum size; normally 43 consecutive valid records total). It publishes validation MAE alongside the forecasts and reports an explicit insufficient-history status when there is not enough data. Risk labels apply configured safety thresholds to predicted values; this is experimental, not clinically validated.
+
+This current forecasting worker does not implement the proposal's ten-input sensor model: it forecasts heart rate, SpO₂, and temperature, and does not use movement or GPS values in those forecasts. The separate heartbeat worker requires a trusted model artifact that is not shipped with this repository.
 
 Legacy readings are excluded because they lack a trusted receipt timestamp and verified sequence. The forecast page can show clearly labeled synthetic previews on existing device cards when no real forecast is available. Those previews are not Firebase data, model output, or operational measurements and are excluded from model training and operational counts.
 
