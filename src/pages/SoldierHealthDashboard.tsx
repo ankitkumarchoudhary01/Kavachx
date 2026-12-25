@@ -1,382 +1,614 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
+import { UserPlus } from 'lucide-react';
+
+import { onValue, ref } from 'firebase/database';
+import { db } from '../config/firebase';
+
 import { THEME } from '../config/theme';
+
 import { Header } from '../components/layout/Header';
 import { Sidebar } from '../components/layout/Sidebar';
+
 import { HealthMetricsOverview } from '../components/soldier/HealthMetricsOverview';
-import { SoldierCard } from '../components/soldier/SoldierCard';
+//import { SoldierCard } from '../components/soldier/SoldierCard';
 import { VitalSignsCard } from '../components/soldier/VitalSignsCard';
-import { EquipmentStatus } from '../components/soldier/EquipmentStatus';
-import { SoldierLocationMap } from '../components/soldier/LocationMap';
+import { SoldierLocationMap } from '../components/soldier/SoldierLocationMap';
+
+import { normalizeSoldier } from '../utils/normalizeSoldier';
+import { parseAdminPersonnelDirectory } from '../utils/personnel';
 import { useSoldierStore } from '../store/soldierStore';
-import { fetchSoldiersFromFirebase } from '../services/soldierService';
+import { useAuth } from '../hooks/useAuth';
+
 import type { Soldier } from '../types/soldier';
+
+const TARGET_ROSTER_SIZE = 4;
 
 export const SoldierHealthDashboard: React.FC = () => {
   const navigate = useNavigate();
-  const [soldiers, setSoldiers] = useState<Soldier[]>([]);
-  const [selectedSoldier, setSelectedSoldier] = useState<Soldier | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const { updateMetrics } = useSoldierStore();
+  const { role } = useAuth();
 
-  // Fetch soldiers from Firebase on component mount
+  const metrics = useSoldierStore((state) => state.metrics);
+  const updateMetrics = useSoldierStore((state) => state.updateMetrics);
+
+  const [selectedSoldier, setSelectedSoldier] =
+    useState<Soldier | null>(null);
+  const [canonicalSoldiers, setCanonicalSoldiers] = useState<Soldier[]>([]);
+  const [legacySoldiers, setLegacySoldiers] = useState<Soldier[]>([]);
+  const [personnelProfiles, setPersonnelProfiles] = useState<
+    ReturnType<typeof parseAdminPersonnelDirectory>
+  >({});
+
+  const [loading, setLoading] = useState(true);
+
+  const [error, setError] = useState<string | null>(null);
+  const [profileError, setProfileError] = useState<string | null>(null);
+
+  // MULTI SOLDIER FIREBASE LISTENER
   useEffect(() => {
-    const loadSoldiers = async () => {
-      try {
-        setLoading(true);
-        setError(null);
-        const data = await fetchSoldiersFromFirebase();
-        
-        if (data.length === 0) {
-          setError('No soldiers found in Firebase. Please ensure data is populated in Firestore.');
-          setSoldiers([]);
-        } else {
-          setSoldiers(data);
-          setSelectedSoldier(data[0]);
-        }
-      } catch (err) {
-        console.error('Error loading soldiers:', err);
-        setError('Failed to load soldiers from Firebase');
-        setSoldiers([]);
-      } finally {
-        setLoading(false);
-      }
+    let canonicalError: Error | null = null;
+    let legacyError: Error | null = null;
+    const pendingInitialReads = new Set(['telemetry', 'data']);
+    const finishInitialRead = (source: string) => {
+      if (!pendingInitialReads.delete(source)) return;
+      if (pendingInitialReads.size === 0) setLoading(false);
+    };
+    const updateReadError = () => {
+      setError(
+        canonicalError && legacyError
+          ? 'Unable to read sensor data. Check Firebase permissions and connectivity.'
+          : null
+      );
     };
 
-    loadSoldiers();
+    const unsubscribeCanonical = onValue(
+      ref(db, 'telemetry'),
+      (snapshot) => {
+        const devices = snapshot.val() as Record<string, { latest?: unknown }> | null;
+        const current = Object.entries(devices ?? {})
+          .filter(([, device]) => device?.latest !== undefined)
+          .map(([deviceId, device]) => normalizeSoldier(device.latest, deviceId));
+        setCanonicalSoldiers(current);
+        canonicalError = null;
+        updateReadError();
+        finishInitialRead('telemetry');
+      },
+      (firebaseError) => {
+        console.error('Unable to read canonical sensor telemetry:', firebaseError);
+        canonicalError = firebaseError;
+        setCanonicalSoldiers([]);
+        updateReadError();
+        finishInitialRead('telemetry');
+      }
+    );
+
+    const unsubscribeLegacy = onValue(
+      ref(db, 'data'),
+      (snapshot) => {
+        const devices = snapshot.val() as Record<string, { Info?: { Latest?: unknown } }> | null;
+        const current = Object.entries(devices ?? {})
+          .filter(([, device]) => device?.Info?.Latest !== undefined)
+          .map(([deviceId, device]) => normalizeSoldier(device.Info?.Latest, deviceId));
+        setLegacySoldiers(current);
+        legacyError = null;
+        updateReadError();
+        finishInitialRead('data');
+      },
+      (firebaseError) => {
+        console.error('Unable to read legacy sensor telemetry:', firebaseError);
+        legacyError = firebaseError;
+        setLegacySoldiers([]);
+        updateReadError();
+        finishInitialRead('data');
+      }
+    );
+
+    return () => {
+      unsubscribeCanonical();
+      unsubscribeLegacy();
+    };
   }, []);
 
+  useEffect(() => onValue(
+    ref(db, 'admin/soldiers'),
+    (snapshot) => {
+      setPersonnelProfiles(parseAdminPersonnelDirectory(snapshot.val()));
+      setProfileError(null);
+    },
+    (firebaseError) => {
+      console.error('Unable to read personnel profiles:', firebaseError);
+      setPersonnelProfiles({});
+      setProfileError('Admin roster details are unavailable. Check operator access and Firebase connectivity.');
+    }
+  ), []);
+
+  const visibleSoldiers = useMemo(() => {
+    const byId = new Map(legacySoldiers.map((soldier) => [soldier.id, soldier]));
+    for (const soldier of canonicalSoldiers) byId.set(soldier.id, soldier);
+    return Array.from(byId.values());
+  }, [canonicalSoldiers, legacySoldiers]);
+  const soldiers = useMemo(
+    () => visibleSoldiers.map((soldier) => {
+      const profile = personnelProfiles[soldier.id];
+      return profile
+        ? {
+            ...soldier,
+            profile,
+            name: profile.name ?? soldier.name,
+            rank: profile.rank ?? soldier.rank,
+            unit: profile.unit ?? soldier.unit,
+          }
+        : soldier;
+    }),
+    [personnelProfiles, visibleSoldiers]
+  );
+  const totalSoldierCount = Math.max(soldiers.length, TARGET_ROSTER_SIZE);
+  const unassignedSoldierCount = totalSoldierCount - soldiers.length;
+  const legacyFallbackUsed = legacySoldiers.some(
+    (legacy) => !canonicalSoldiers.some((current) => current.id === legacy.id)
+  );
+
+  // UPDATE DASHBOARD METRICS
   useEffect(() => {
-    if (soldiers.length === 0) return;
+    const onlineSoldiers = soldiers.filter((soldier) => soldier.dataState === 'online');
 
-    // Simulate real-time vital signs updates
-    const interval = setInterval(() => {
-      setSoldiers((prevSoldiers) =>
-        prevSoldiers.map((soldier) => ({
-          ...soldier,
-          vitalSigns: {
-            ...soldier.vitalSigns,
-            heartRate: Math.max(50, Math.min(150, soldier.vitalSigns.heartRate + Math.floor((Math.random() - 0.5) * 10))),
-            bodyTemperature: Math.max(36, Math.min(40, soldier.vitalSigns.bodyTemperature + (Math.random() - 0.5) * 0.3)),
-            bloodOxygen: Math.min(100, Math.max(90, soldier.vitalSigns.bloodOxygen + (Math.random() - 0.5) * 2)),
-            respirationRate: Math.max(10, Math.min(35, soldier.vitalSigns.respirationRate + Math.floor((Math.random() - 0.5) * 4))),
-            timestamp: new Date(),
-          },
-          fatigueLevel: Math.min(100, soldier.fatigueLevel + Math.random() * 2),
-          hydrationLevel: Math.max(0, soldier.hydrationLevel - Math.random() * 1),
-        }))
-      );
-    }, 3000);
+    const healthy = onlineSoldiers.filter(
+      (s) => s.status === 'healthy'
+    ).length;
 
-    // Update metrics
-    const healthy = soldiers.filter((s) => s.status === 'healthy').length;
-    const warning = soldiers.filter((s) => s.status === 'warning').length;
-    const critical = soldiers.filter((s) => s.status === 'critical').length;
-    const avgHeartRate = soldiers.reduce((sum, s) => sum + s.vitalSigns.heartRate, 0) / soldiers.length;
-    const avgTemp = soldiers.reduce((sum, s) => sum + s.vitalSigns.bodyTemperature, 0) / soldiers.length;
-    const equipmentReady =
-      (soldiers.reduce((sum, s) => sum + s.equipment.filter((e) => e.status === 'ready').length, 0) /
-        soldiers.reduce((sum, s) => sum + s.equipment.length, 0)) *
-      100;
+    const warning = onlineSoldiers.filter(
+      (s) => s.status === 'warning'
+    ).length;
+
+    const critical = soldiers.filter(
+      (s) => s.status === 'critical'
+    ).length;
+
+    const measuredHeartRates = onlineSoldiers
+      .map((soldier) => soldier.vitalSigns.heartRate)
+      .filter(Number.isFinite);
+    const measuredTemperatures = onlineSoldiers
+      .map((soldier) => soldier.vitalSigns.bodyTemperature)
+      .filter(Number.isFinite);
+    const avgHeartRate = measuredHeartRates.length
+      ? measuredHeartRates.reduce((sum, value) => sum + value, 0) / measuredHeartRates.length
+      : 0;
+
+    const avgTemp = measuredTemperatures.length
+      ? measuredTemperatures.reduce((sum, value) => sum + value, 0) / measuredTemperatures.length
+      : 0;
 
     updateMetrics({
-      totalActiveSoldiers: soldiers.length,
+      totalActiveSoldiers: onlineSoldiers.length,
       healthySoldiers: healthy,
       warningCount: warning,
       criticalCount: critical,
       averageHeartRate: Math.round(avgHeartRate),
-      averageTemperature: parseFloat(avgTemp.toFixed(1)),
-      equipmentReadyRate: equipmentReady,
+      averageTemperature: Number(avgTemp.toFixed(1)),
+      equipmentReadyRate: 0,
     });
-
-    return () => clearInterval(interval);
   }, [soldiers, updateMetrics]);
 
-  const displaySoldier = selectedSoldier || soldiers[0];
+  // Currently selected soldier
+  const displaySoldier =
+    soldiers.find((soldier) => soldier.id === selectedSoldier?.id) ?? soldiers[0] ?? null;
+  const onlineCount = soldiers.filter((soldier) => soldier.dataState === 'online').length;
+  const telemetryStatus = error
+    ? 'DATA LINK ERROR'
+    : loading
+      ? 'CONNECTING'
+      : onlineCount > 0
+        ? `RECEIVING / ${onlineCount} FRESH`
+        : 'NO FRESH TELEMETRY';
 
-  if (loading) {
-    return (
-      <div style={{ backgroundColor: THEME.colors.background, minHeight: '100vh', color: THEME.colors.text }}>
-        <Header />
-        <div className="flex">
-          <Sidebar />
-          <main className="flex-1 flex items-center justify-center">
-            <p>Loading soldiers from Firebase...</p>
-          </main>
-        </div>
-      </div>
-    );
-  }
+ return (
+  <div
+    style={{
+      backgroundColor: THEME.colors.background,
+      minHeight: '100vh',
+      color: THEME.colors.text,
+    }}
+  >
+    <Header />
 
-  if (error) {
-    return (
-      <div style={{ backgroundColor: THEME.colors.background, minHeight: '100vh', color: THEME.colors.text }}>
-        <Header />
-        <div className="flex">
-          <Sidebar />
-          <main className="flex-1 overflow-auto">
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="p-8">
-              <div
-                className="p-4 rounded border"
-                style={{
-                  backgroundColor: THEME.colors.surface,
-                  borderColor: THEME.colors.critical,
-                  color: THEME.colors.critical,
-                }}
-              >
-                <p className="font-semibold">Error:</p>
-                <p>{error}</p>
-              </div>
-            </motion.div>
-          </main>
-        </div>
-      </div>
-    );
-  }
-
-  if (soldiers.length === 0) {
-    return (
-      <div style={{ backgroundColor: THEME.colors.background, minHeight: '100vh', color: THEME.colors.text }}>
-        <Header />
-        <div className="flex">
-          <Sidebar />
-          <main className="flex-1 overflow-auto">
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="p-8">
-              <div
-                className="p-4 rounded border"
-                style={{
-                  backgroundColor: THEME.colors.surface,
-                  borderColor: THEME.colors.border,
-                }}
-              >
-                <p>No soldiers found in Firebase. Please add soldier data to your Firestore database.</p>
-              </div>
-            </motion.div>
-          </main>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div style={{ backgroundColor: THEME.colors.background, minHeight: '100vh', color: THEME.colors.text }}>
-      <Header />
-      <div className="flex">
+    <div className="flex">
+      <div className="sticky top-0 h-screen">
         <Sidebar />
-        <main className="flex-1 overflow-auto">
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="p-8">
-            {/* Metrics Overview */}
-            <HealthMetricsOverview metrics={useSoldierStore((state) => state.metrics)} />
+      </div>
 
-            {/* Main Content Grid */}
+      <main className="flex-1 overflow-x-hidden">
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          className="p-6 lg:p-8 intel-grid"
+        >
+          <div
+            className="intel-panel"
+            style={{
+              marginBottom: 20,
+              padding: '18px 20px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 16,
+            }}
+          >
+            <div>
+              <div style={{ color: THEME.colors.textSecondary, fontSize: 10, letterSpacing: '0.18em', marginBottom: 6 }}>
+                OPERATIONS / LIVE PERSONNEL PICTURE
+              </div>
+              <h1 style={{ color: THEME.colors.text, fontSize: 24, lineHeight: 1.1, fontWeight: 800 }}>
+                Tactical Health Command
+              </h1>
+            </div>
+            <div style={{ textAlign: 'right', flexShrink: 0 }}>
+              <div style={{
+                color: error ? THEME.colors.critical : onlineCount > 0 ? THEME.colors.safe : THEME.colors.high,
+                fontSize: 11,
+                letterSpacing: '0.12em',
+              }}>
+                {telemetryStatus}
+              </div>
+              <div style={{ color: THEME.colors.textSecondary, fontSize: 11, marginTop: 4 }}>
+                FIREBASE TELEMETRY STREAM
+              </div>
+            </div>
+          </div>
+
+          {loading && (
+            <div
+              style={{
+                color: THEME.colors.accent,
+                marginBottom: 20,
+                fontSize: '1.1rem',
+              }}
+            >
+              🔄 Waiting for sensor data...
+            </div>
+          )}
+
+          {error && (
+            <div
+              style={{
+                color: THEME.colors.critical,
+                marginBottom: 20,
+                padding: '12px',
+                backgroundColor: `${THEME.colors.critical}20`,
+                borderRadius: '8px',
+              }}
+            >
+              ⚠️ {error}
+            </div>
+          )}
+
+          {profileError && (
+            <div
+              role="status"
+              className="intel-panel"
+              style={{
+                color: THEME.colors.high,
+                marginBottom: 20,
+                padding: 12,
+              }}
+            >
+              ⚠️ {profileError}
+            </div>
+          )}
+
+          {!loading && legacyFallbackUsed && (
+            <div
+              role="status"
+              className="intel-panel"
+              style={{
+                color: THEME.colors.high,
+                marginBottom: 20,
+                padding: 14,
+                borderLeft: `3px solid ${THEME.colors.high}`,
+              }}
+            >
+              Showing legacy <code>data/{'{deviceId}'}/Info/Latest</code> readings for compatibility.
+              They are marked stale/unverified because this source has no trusted server receipt timestamp.
+              Migrate devices to the <code>ingestTelemetry</code> gateway for verified live status and alerts.
+            </div>
+          )}
+
+          {!loading &&
+            soldiers.length === 0 &&
+            !error && (
+              <div
+                role="status"
+                className="intel-panel"
+                style={{
+                  color: THEME.colors.textSecondary,
+                  marginBottom: 20,
+                  padding: 18,
+                }}
+              >
+                <div style={{ color: THEME.colors.high, fontWeight: 800, marginBottom: 6 }}>
+                  No sensor telemetry received
+                </div>
+                <div>
+                  No records were found under <code>telemetry/{'{deviceId}'}/latest</code> or the legacy
+                  <code> data/{'{deviceId}'}/Info/Latest</code> path. Check the sensor connection and configured
+                  Firebase project.
+                </div>
+              </div>
+            )}
+
+          {!loading && soldiers.length > 0 && (
+            <HealthMetricsOverview
+              metrics={metrics}
+              totalSoldierCount={totalSoldierCount}
+            />
+          )}
+
+          {!loading && soldiers.length > 0 && (
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 mb-8">
-              {/* Soldiers List */}
-              <motion.div initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }}>
-                <h2 className="text-xl font-bold mb-4" style={{ color: THEME.colors.accent }}>
-                  Squad Members ({soldiers.length})
-                </h2>
-                <div className="space-y-2 max-h-[420px] overflow-y-auto pr-2">
-                  {soldiers.map((soldier, idx) => (
-                    <SoldierCard
-                      key={soldier.id}
-                      soldier={soldier}
-                      index={idx}
-                      isSelected={selectedSoldier?.id === soldier.id}
-                      onSelect={setSelectedSoldier}
-                    />
+
+              {/* Soldier List */}
+              <motion.div
+                initial={{ opacity: 0, x: -20 }}
+                animate={{ opacity: 1, x: 0 }}
+              >
+                <div className="mb-4 flex items-center justify-between gap-3">
+                  <h2
+                    className="text-xl font-bold"
+                    style={{ color: THEME.colors.accent }}
+                  >
+                    Soldiers ({totalSoldierCount})
+                  </h2>
+                  {role === 'admin' && (
+                    <button
+                      type="button"
+                      onClick={() => navigate('/admin/soldiers/new')}
+                      className="inline-flex items-center gap-2 rounded px-3 py-2 text-sm font-bold"
+                      style={{
+                        backgroundColor: THEME.colors.accent,
+                        color: '#001018',
+                        border: 'none',
+                        cursor: 'pointer',
+                        flexShrink: 0,
+                      }}
+                    >
+                      <UserPlus size={16} />
+                      Add Soldier
+                    </button>
+                  )}
+                </div>
+
+                <div className="space-y-3">
+                  {soldiers
+                    .map((soldier) => {
+                      const isSelected =
+                        selectedSoldier?.id === soldier.id;
+
+                      return (
+                        <motion.div
+                          key={soldier.id}
+                          whileHover={{ scale: 1.02 }}
+                          onClick={() =>
+                            setSelectedSoldier(
+                              soldier
+                            )
+                          }
+                          className="cursor-pointer rounded-lg p-4 border"
+                          style={{
+                            backgroundColor:
+                              THEME.colors.surface,
+                            border: isSelected ? `2px solid ${THEME.colors.accent}` : `1px solid ${THEME.colors.border}`,
+                          }}
+                        >
+                          <div className="mb-3 flex items-center justify-between gap-2">
+                            <h3 className="font-bold text-base">{soldier.profile?.name ?? soldier.id}</h3>
+                            <span
+                              className="text-[10px] font-bold tracking-wider"
+                              style={{
+                                color: soldier.dataState === 'online'
+                                  ? THEME.colors.safe
+                                  : soldier.dataState === 'invalid'
+                                    ? THEME.colors.textSecondary
+                                    : soldier.status === 'critical'
+                                    ? THEME.colors.critical
+                                    : THEME.colors.high,
+                              }}
+                            >
+                              {soldier.status === 'critical'
+                                ? 'PANIC / CRITICAL'
+                                : soldier.dataState === 'invalid'
+                                  ? 'INACTIVE'
+                                  : soldier.dataState.toUpperCase()}
+                            </span>
+                          </div>
+                          <div className="mb-3 space-y-1 text-xs" style={{ color: THEME.colors.textSecondary }}>
+                            <p>Device: {soldier.id}</p>
+                            {soldier.profile ? (
+                              <>
+                                <p>
+                                  {soldier.profile.age !== undefined ? `Age ${soldier.profile.age}` : 'Age not provided'}
+                                  {' · '}{soldier.profile.rank ?? 'Rank not provided'}
+                                </p>
+                                <p>{soldier.profile.unit ?? 'Unit not provided'}</p>
+                                {soldier.profile.specialty && <p>Specialty: {soldier.profile.specialty}</p>}
+                                {soldier.profile.assignment && <p>Assignment: {soldier.profile.assignment}</p>}
+                              </>
+                            ) : (
+                              <p>Personnel not assigned</p>
+                            )}
+                          </div>
+                          <div className="space-y-1 text-sm" style={{ color: THEME.colors.textSecondary }}>
+                            <p>HR: {Number.isFinite(soldier.sensorData.heartRate) ? `${soldier.sensorData.heartRate} bpm` : 'N/A'}</p>
+                            <p>Temp: {Number.isFinite(soldier.sensorData.temp) ? `${soldier.sensorData.temp} °C` : 'N/A'}</p>
+                            <p>SpO₂: {Number.isFinite(soldier.sensorData.spo2) ? `${soldier.sensorData.spo2}%` : 'N/A'}</p>
+                          </div>
+                        </motion.div>
+                      );
+                    })}
+                  {Array.from({ length: unassignedSoldierCount }, (_, index) => (
+                    <div
+                      key={`unassigned-soldier-${index}`}
+                      role="status"
+                      className="rounded-lg p-4 border"
+                      style={{
+                        backgroundColor: THEME.colors.surface,
+                        border: `1px dashed ${THEME.colors.border}`,
+                      }}
+                    >
+                      <div className="mb-3 flex items-center justify-between gap-2">
+                        <h3 className="font-bold text-base">
+                          Soldier {String(soldiers.length + index + 1).padStart(2, '0')}
+                        </h3>
+                        <span
+                          className="text-[10px] font-bold tracking-wider"
+                          style={{ color: THEME.colors.textSecondary }}
+                        >
+                          AWAITING ASSIGNMENT
+                        </span>
+                      </div>
+                      <p className="text-sm" style={{ color: THEME.colors.textSecondary }}>
+                        No device linked. Not included in live telemetry metrics.
+                      </p>
+                    </div>
                   ))}
                 </div>
               </motion.div>
-
-              {/* Vital Signs */}
+                            {/* Main Soldier Panel */}
               <div className="mb-8 lg:col-span-2">
-                <VitalSignsCard
-                  vitalSigns={displaySoldier.vitalSigns}
-                  soldierName={displaySoldier.name}
-                  status={displaySoldier.status === 'inactive' ? 'healthy' : (displaySoldier.status as any)}
-                  onShowDetails={() => navigate(`/soldier/${displaySoldier.id}`)}
-                />
-              </div>
-            </div>
+                {displaySoldier ? (
+                  <div className="space-y-4">
 
-            {/* Selected Soldier Details */}
-            {displaySoldier && (
-              <>
-                {/* Equipment & Mission Details */}
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-                  <EquipmentStatus
-                    equipment={displaySoldier.equipment}
-                    soldierName={displaySoldier.name}
-                  />
+                    <VitalSignsCard
+                      vitalSigns={displaySoldier.vitalSigns}
+                      soldierName={displaySoldier.profile?.name ?? displaySoldier.id}
+                      status={displaySoldier.status}
+                      onShowDetails={() =>
+                        navigate(`/soldier/${displaySoldier.id}`)
+                      }
+                    />
 
-                  {/* Mission Status */}
-                  <motion.div
-                    initial={{ opacity: 0, y: 20 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    className="p-6 rounded-lg border"
-                    style={{
-                      backgroundColor: THEME.colors.surface,
-                      borderColor: THEME.colors.border,
-                    }}
-                  >
-                    <h3 className="text-lg font-bold mb-6" style={{ color: THEME.colors.accent }}>
-                      Mission Status - {displaySoldier.name}
-                    </h3>
-
-                    <div className="space-y-4">
-                      <div>
-                        <div className="flex justify-between mb-2">
-                          <span style={{ color: THEME.colors.textSecondary }}>Mission Time</span>
-                          <span style={{ color: THEME.colors.text, fontWeight: 'bold' }}>
-                            {displaySoldier.missionTime} min
-                          </span>
-                        </div>
-                        <div
-                          style={{
-                            height: '8px',
-                            backgroundColor: THEME.colors.border,
-                            borderRadius: '4px',
-                            overflow: 'hidden',
-                          }}
-                        >
-                          <motion.div
-                            initial={{ width: 0 }}
-                            animate={{ width: `${(displaySoldier.missionTime / 480) * 100}%` }}
-                            transition={{ duration: 0.5 }}
-                            style={{
-                              height: '100%',
-                              backgroundColor: THEME.colors.accent,
-                            }}
-                          />
-                        </div>
-                      </div>
-
-                      <div>
-                        <div className="flex justify-between mb-2">
-                          <span style={{ color: THEME.colors.textSecondary }}>Fatigue Level</span>
-                          <span
-                            style={{
-                              color:
-                                displaySoldier.fatigueLevel > 70
-                                  ? THEME.colors.critical
-                                  : displaySoldier.fatigueLevel > 50
-                                    ? THEME.colors.high
-                                    : THEME.colors.safe,
-                              fontWeight: 'bold',
-                            }}
-                          >
-                            {displaySoldier.fatigueLevel.toFixed(0)}%
-                          </span>
-                        </div>
-                        <div
-                          style={{
-                            height: '8px',
-                            backgroundColor: THEME.colors.border,
-                            borderRadius: '4px',
-                            overflow: 'hidden',
-                          }}
-                        >
-                          <motion.div
-                            initial={{ width: 0 }}
-                            animate={{ width: `${displaySoldier.fatigueLevel}%` }}
-                            transition={{ duration: 0.5 }}
-                            style={{
-                              height: '100%',
-                              backgroundColor:
-                                displaySoldier.fatigueLevel > 70
-                                  ? THEME.colors.critical
-                                  : displaySoldier.fatigueLevel > 50
-                                    ? THEME.colors.high
-                                    : THEME.colors.safe,
-                            }}
-                          />
-                        </div>
-                      </div>
-
-                      <div>
-                        <div className="flex justify-between mb-2">
-                          <span style={{ color: THEME.colors.textSecondary }}>Hydration Level</span>
-                          <span
-                            style={{
-                              color:
-                                displaySoldier.hydrationLevel < 40
-                                  ? THEME.colors.critical
-                                  : displaySoldier.hydrationLevel < 60
-                                    ? THEME.colors.high
-                                    : THEME.colors.safe,
-                              fontWeight: 'bold',
-                            }}
-                          >
-                            {displaySoldier.hydrationLevel.toFixed(0)}%
-                          </span>
-                        </div>
-                        <div
-                          style={{
-                            height: '8px',
-                            backgroundColor: THEME.colors.border,
-                            borderRadius: '4px',
-                            overflow: 'hidden',
-                          }}
-                        >
-                          <motion.div
-                            initial={{ width: 0 }}
-                            animate={{ width: `${displaySoldier.hydrationLevel}%` }}
-                            transition={{ duration: 0.5 }}
-                            style={{
-                              height: '100%',
-                              backgroundColor:
-                                displaySoldier.hydrationLevel < 40
-                                  ? THEME.colors.critical
-                                  : displaySoldier.hydrationLevel < 60
-                                    ? THEME.colors.high
-                                    : THEME.colors.safe,
-                            }}
-                          />
-                        </div>
-                      </div>
-
-                      <motion.div
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        transition={{ delay: 0.3 }}
-                        className="p-4 rounded border mt-4"
+                    <motion.div
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      className="p-6 rounded-lg border"
+                      style={{
+                        backgroundColor: THEME.colors.surface,
+                        borderColor: THEME.colors.border,
+                      }}
+                    >
+                      <h3
+                        className="text-lg font-bold mb-4"
                         style={{
-                          backgroundColor: THEME.colors.surfaceLight,
-                          borderColor: THEME.colors.border,
+                          color: THEME.colors.accent,
                         }}
                       >
-                        <p style={{ color: THEME.colors.textSecondary, fontSize: '0.85rem', marginBottom: '8px' }}>
-                          Coordinates
-                        </p>
-                        <p style={{ color: THEME.colors.text, fontWeight: 'bold' }}>
-                          {displaySoldier.location.latitude.toFixed(4)}, {displaySoldier.location.longitude.toFixed(4)}
-                        </p>
-                        <p style={{ color: THEME.colors.textSecondary, fontSize: '0.85rem' }}>
-                          Alt: {displaySoldier.location.altitude}m
-                        </p>
-                      </motion.div>
-                    </div>
+                        GPS Location
+                      </h3>
+
+                      <div className="grid grid-cols-2 gap-6">
+                        <div>
+                          <p
+                            style={{
+                              color:
+                                THEME.colors.textSecondary,
+                            }}
+                          >
+                            Latitude
+                          </p>
+
+                          <p className="text-xl font-bold">
+  {displaySoldier.sensorData?.lat
+    ? displaySoldier.sensorData.lat.toFixed(6)
+    : "N/A"}
+</p>
+                        </div>
+
+                        <div>
+                          <p
+                            style={{
+                              color:
+                                THEME.colors.textSecondary,
+                            }}
+                          >
+                            Longitude
+                          </p>
+
+                          <p className="text-xl font-bold">
+  {displaySoldier.sensorData?.lon
+    ? displaySoldier.sensorData.lon.toFixed(6)
+    : "N/A"}
+</p>
+                        </div>
+                      </div>
+
+                      {displaySoldier.sensorData?.panic && (
+                        <div
+                          style={{
+                            marginTop: '20px',
+                            padding: '12px',
+                            backgroundColor:
+                              `${THEME.colors.critical}20`,
+                            borderRadius: '8px',
+                            color: THEME.colors.critical,
+                            fontWeight: 'bold',
+                            textAlign: 'center',
+                          }}
+                        >
+                          🚨 PANIC BUTTON ACTIVATED
+                        </div>
+                      )}
+                    </motion.div>
+
+                  </div>
+                ) : (
+                  <motion.div
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    className="p-6 rounded-lg border"
+                    style={{
+                      backgroundColor:
+                        THEME.colors.surface,
+                      borderColor:
+                        THEME.colors.border,
+                    }}
+                  >
+                    <p
+                      style={{
+                        color:
+                          THEME.colors.textSecondary,
+                      }}
+                    >
+                      Waiting for soldier connection...
+                    </p>
                   </motion.div>
-                </div>
-              </>
+                )}
+              </div>
+            </div>
+          )}
+            {/* Map */}
+            {!loading && soldiers.length > 0 && (
+              <motion.div
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+              >
+                <h2
+                  className="text-xl font-bold mb-4"
+                  style={{
+                    color: THEME.colors.accent,
+                  }}
+                >
+                  Field Positions
+                </h2>
+
+                <SoldierLocationMap
+                  soldiers={soldiers}
+                />
+              </motion.div>
             )}
 
-            {/* Location Map */}
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.1 }}
-            >
-              <h2 className="text-xl font-bold mb-4 mt-4" style={{ color: THEME.colors.accent }}>
-                Field Positions
-              </h2>
-              <SoldierLocationMap soldiers={soldiers} />
-            </motion.div>
           </motion.div>
         </main>
       </div>
     </div>
   );
+
 };

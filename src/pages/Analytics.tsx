@@ -1,271 +1,551 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { Download, TrendingUp, Calendar, BarChart3 } from 'lucide-react';
+import {
+  Activity,
+  AlertTriangle,
+  Box,
+  Download,
+  ShieldCheck,
+  Users,
+} from 'lucide-react';
+import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Legend,
+  Line,
+  LineChart,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import { THEME } from '../config/theme';
 import { Header } from '../components/layout/Header';
 import { Sidebar } from '../components/layout/Sidebar';
-import {
-  BarChart,
-  Bar,
-  PieChart,
-  Pie,
-  Cell,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  Legend,
-} from 'recharts';
 
 const unitsData = [
-  { unit: 'Alpha Squad', incidents: 3, avgHeartRate: 75, readiness: 92 },
-  { unit: 'Bravo Squad', incidents: 5, avgHeartRate: 82, readiness: 88 },
-  { unit: 'Charlie Squad', incidents: 2, avgHeartRate: 72, readiness: 95 },
-  { unit: 'Delta Squad', incidents: 4, avgHeartRate: 79, readiness: 85 },
+  { unit: 'Alpha Squad', incidents: 3, avgHeartRate: 75, readiness: 92, personnel: 96, equipment: 88 },
+  { unit: 'Bravo Squad', incidents: 5, avgHeartRate: 82, readiness: 88, personnel: 91, equipment: 84 },
+  { unit: 'Charlie Squad', incidents: 2, avgHeartRate: 72, readiness: 95, personnel: 97, equipment: 93 },
+  { unit: 'Delta Squad', incidents: 4, avgHeartRate: 79, readiness: 85, personnel: 89, equipment: 81 },
 ];
 
-const alertDistribution = [
-  { name: 'Heart Rate', value: 35, color: THEME.colors.critical },
+const healthTrendData = [
+  { time: '0600', heartRate: 72, temperature: 36.7, spo2: 98 },
+  { time: '0800', heartRate: 76, temperature: 36.8, spo2: 98 },
+  { time: '1000', heartRate: 84, temperature: 37.0, spo2: 97 },
+  { time: '1200', heartRate: 91, temperature: 37.2, spo2: 97 },
+  { time: '1400', heartRate: 86, temperature: 37.1, spo2: 96 },
+  { time: '1600', heartRate: 79, temperature: 36.9, spo2: 98 },
+  { time: '1800', heartRate: 75, temperature: 36.8, spo2: 98 },
+];
+
+const alertTimeline = [
+  { time: '0600', critical: 1, warning: 7, informational: 8 },
+  { time: '0800', critical: 0, warning: 7, informational: 9 },
+  { time: '1000', critical: 2, warning: 8, informational: 8 },
+  { time: '1200', critical: 3, warning: 9, informational: 10 },
+  { time: '1400', critical: 1, warning: 8, informational: 9 },
+  { time: '1600', critical: 0, warning: 7, informational: 9 },
+  { time: '1800', critical: 1, warning: 10, informational: 10 },
+];
+
+const alertTypes = [
+  { name: 'Heart rate', value: 35, color: THEME.colors.critical },
   { name: 'Temperature', value: 25, color: THEME.colors.high },
-  { name: 'Hydration', value: 20, color: THEME.colors.medium },
-  { name: 'Equipment', value: 12, color: THEME.colors.low },
-  { name: 'Other', value: 8, color: THEME.colors.accent },
+  { name: 'Oxygen', value: 20, color: THEME.colors.accent },
+  { name: 'Equipment', value: 12, color: THEME.colors.medium },
+  { name: 'Other', value: 8, color: THEME.colors.textSecondary },
 ];
 
-const timelineData = [
-  { date: '01/15', alerts: 12, resolved: 8 },
-  { date: '01/16', alerts: 18, resolved: 14 },
-  { date: '01/17', alerts: 15, resolved: 12 },
-  { date: '01/18', alerts: 22, resolved: 18 },
-  { date: '01/19', alerts: 25, resolved: 20 },
-  { date: '01/20', alerts: 19, resolved: 16 },
-  { date: '01/21', alerts: 28, resolved: 24 },
+const equipmentStatus = [
+  { name: 'Mission ready', value: 87, color: THEME.colors.safe },
+  { name: 'Maintenance', value: 8, color: THEME.colors.high },
+  { name: 'Unavailable', value: 3, color: THEME.colors.critical },
 ];
 
-export function Analytics() {
+const equipmentRows = [
+  { asset: 'Comms unit', assigned: 24, ready: 22, condition: '92%' },
+  { asset: 'Medical kit', assigned: 18, ready: 16, condition: '89%' },
+  { asset: 'Protective gear', assigned: 32, ready: 29, condition: '91%' },
+  { asset: 'Field sensor', assigned: 24, ready: 20, condition: '83%' },
+];
+
+const alertRows = [
+  { time: '18:42', unit: 'Bravo Squad', event: 'Elevated heart rate', severity: 'HIGH', state: 'Acknowledged' },
+  { time: '18:31', unit: 'Delta Squad', event: 'Low oxygen reading', severity: 'CRITICAL', state: 'Escalated' },
+  { time: '18:15', unit: 'Alpha Squad', event: 'Temperature threshold', severity: 'MEDIUM', state: 'Monitoring' },
+  { time: '17:58', unit: 'Charlie Squad', event: 'Sensor signal restored', severity: 'INFO', state: 'Resolved' },
+];
+
+export type AnalyticsMode = 'overview' | 'health' | 'alerts' | 'equipment' | 'units';
+
+interface AnalyticsProps {
+  mode?: AnalyticsMode;
+}
+
+const titles: Record<AnalyticsMode, { title: string; description: string; code: string }> = {
+  overview: {
+    title: 'Analytics Overview',
+    description: 'Operational summary across personnel health, alerts, equipment, and unit readiness.',
+    code: 'INTELLIGENCE SUMMARY',
+  },
+  health: {
+    title: 'Personnel Health',
+    description: 'Vital-sign patterns, threshold exposure, and monitored personnel status.',
+    code: 'MEDICAL TELEMETRY',
+  },
+  alerts: {
+    title: 'Alert Intelligence',
+    description: 'Incident volume, severity mix, and the latest response activity.',
+    code: 'EVENT CORRELATION',
+  },
+  equipment: {
+    title: 'Equipment Readiness',
+    description: 'Asset availability, maintenance exposure, and readiness by equipment class.',
+    code: 'ASSET STATUS',
+  },
+  units: {
+    title: 'Unit Readiness',
+    description: 'Compare personnel and equipment readiness across field units.',
+    code: 'FORCE POSTURE',
+  },
+};
+
+function Metric({
+  label,
+  value,
+  detail,
+  color = THEME.colors.accent,
+  icon,
+}: {
+  label: string;
+  value: string;
+  detail: string;
+  color?: string;
+  icon: React.ReactNode;
+}) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      className="intel-panel p-5"
+    >
+      <div className="flex items-center justify-between">
+        <span style={{ color: THEME.colors.textSecondary, fontSize: 12, letterSpacing: '0.08em' }}>{label}</span>
+        <span style={{ color }}>{icon}</span>
+      </div>
+      <div className="mt-4 text-3xl font-bold" style={{ color }}>{value}</div>
+      <div className="mt-2 text-xs" style={{ color: THEME.colors.textSecondary }}>{detail}</div>
+    </motion.div>
+  );
+}
+
+function Panel({ title, eyebrow, children }: { title: string; eyebrow?: string; children: React.ReactNode }) {
+  return (
+    <section className="intel-panel p-5 min-w-0">
+      {eyebrow && (
+        <div className="mb-1 text-[10px] tracking-[0.16em]" style={{ color: THEME.colors.textSecondary }}>
+          {eyebrow}
+        </div>
+      )}
+      <h2 className="mb-5 text-base font-bold" style={{ color: THEME.colors.accent }}>{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+function ChartTooltip() {
+  return (
+    <Tooltip
+      contentStyle={{
+        backgroundColor: THEME.colors.surface,
+        border: `1px solid ${THEME.colors.border}`,
+        color: THEME.colors.text,
+        borderRadius: 4,
+      }}
+    />
+  );
+}
+
+function Table({
+  headers,
+  rows,
+}: {
+  headers: string[];
+  rows: Array<Array<React.ReactNode>>;
+}) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[560px] text-left text-sm">
+        <thead>
+          <tr style={{ color: THEME.colors.textSecondary, borderBottom: `1px solid ${THEME.colors.border}` }}>
+            {headers.map((header) => (
+              <th key={header} className="px-3 py-3 font-medium">{header}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, index) => (
+            <tr key={index} style={{ borderBottom: `1px solid ${THEME.colors.border}`, color: THEME.colors.text }}>
+              {row.map((cell, cellIndex) => <td key={cellIndex} className="px-3 py-3">{cell}</td>)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function OverviewView() {
+  return (
+    <>
+      <div className="mb-5 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Metric label="ALERTS / 24H" value="127" detail="+12% vs previous period" color={THEME.colors.critical} icon={<AlertTriangle size={18} />} />
+        <Metric label="AVG. HEART RATE" value="80 bpm" detail="Across monitored personnel" icon={<Activity size={18} />} />
+        <Metric label="EQUIPMENT READY" value="89%" detail="87 of 98 tracked assets" color={THEME.colors.safe} icon={<Box size={18} />} />
+        <Metric label="UNIT READINESS" value="90%" detail="4 units reporting" color={THEME.colors.high} icon={<ShieldCheck size={18} />} />
+      </div>
+      <div className="mb-5 grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <Panel title="Alert activity" eyebrow="LAST 7 OPERATIONAL WINDOWS">
+          <ResponsiveContainer width="100%" height={260}>
+            <AreaChart data={alertTimeline}>
+              <CartesianGrid stroke={THEME.colors.border} strokeDasharray="3 3" />
+              <XAxis dataKey="time" stroke={THEME.colors.textSecondary} />
+              <YAxis stroke={THEME.colors.textSecondary} />
+              <ChartTooltip />
+              <Area dataKey="warning" stackId="1" stroke={THEME.colors.high} fill={THEME.colors.high} fillOpacity={0.28} />
+              <Area dataKey="critical" stackId="1" stroke={THEME.colors.critical} fill={THEME.colors.critical} fillOpacity={0.45} />
+              <Area dataKey="informational" stackId="1" stroke={THEME.colors.accent} fill={THEME.colors.accent} fillOpacity={0.12} />
+            </AreaChart>
+          </ResponsiveContainer>
+        </Panel>
+        <Panel title="Personnel health signal" eyebrow="AVERAGE TELEMETRY">
+          <ResponsiveContainer width="100%" height={260}>
+            <LineChart data={healthTrendData}>
+              <CartesianGrid stroke={THEME.colors.border} strokeDasharray="3 3" />
+              <XAxis dataKey="time" stroke={THEME.colors.textSecondary} />
+              <YAxis stroke={THEME.colors.textSecondary} />
+              <ChartTooltip />
+              <Legend />
+              <Line dataKey="heartRate" name="Heart rate" stroke={THEME.colors.accent} strokeWidth={2} dot={false} />
+              <Line dataKey="spo2" name="SpO₂" stroke={THEME.colors.safe} strokeWidth={2} dot={false} />
+            </LineChart>
+          </ResponsiveContainer>
+        </Panel>
+      </div>
+      <Panel title="Unit operational snapshot" eyebrow="READINESS RANKING">
+        <UnitTable />
+      </Panel>
+    </>
+  );
+}
+
+function HealthView() {
+  return (
+    <>
+      <div className="mb-5 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Metric label="MONITORED" value="24" detail="Sensor-linked personnel" icon={<Users size={18} />} />
+        <Metric label="WITHIN BASELINE" value="20" detail="83% of monitored force" color={THEME.colors.safe} icon={<ShieldCheck size={18} />} />
+        <Metric label="NEEDS REVIEW" value="3" detail="Warning-level readings" color={THEME.colors.high} icon={<Activity size={18} />} />
+        <Metric label="CRITICAL" value="1" detail="Immediate medical attention" color={THEME.colors.critical} icon={<AlertTriangle size={18} />} />
+      </div>
+      <div className="mb-5 grid grid-cols-1 gap-4 xl:grid-cols-[1.6fr_1fr]">
+        <Panel title="Vital-sign trend" eyebrow="HEART RATE / BPM">
+          <ResponsiveContainer width="100%" height={310}>
+            <LineChart data={healthTrendData}>
+              <CartesianGrid stroke={THEME.colors.border} strokeDasharray="3 3" />
+              <XAxis dataKey="time" stroke={THEME.colors.textSecondary} />
+              <YAxis domain={[50, 130]} stroke={THEME.colors.textSecondary} />
+              <ChartTooltip />
+              <Line dataKey="heartRate" name="Heart rate" stroke={THEME.colors.accent} strokeWidth={3} dot={{ r: 3, fill: THEME.colors.accent }} />
+            </LineChart>
+          </ResponsiveContainer>
+        </Panel>
+        <Panel title="Physiological averages" eyebrow="SECONDARY SIGNALS">
+          <ResponsiveContainer width="100%" height={310}>
+            <LineChart data={healthTrendData}>
+              <CartesianGrid stroke={THEME.colors.border} strokeDasharray="3 3" />
+              <XAxis dataKey="time" stroke={THEME.colors.textSecondary} />
+              <YAxis yAxisId="temp" domain={[36, 38]} stroke={THEME.colors.high} />
+              <YAxis yAxisId="spo2" orientation="right" domain={[90, 100]} stroke={THEME.colors.safe} />
+              <ChartTooltip />
+              <Legend />
+              <Line yAxisId="temp" dataKey="temperature" name="Temp °C" stroke={THEME.colors.high} strokeWidth={2} dot={false} />
+              <Line yAxisId="spo2" dataKey="spo2" name="SpO₂ %" stroke={THEME.colors.safe} strokeWidth={2} dot={false} />
+            </LineChart>
+          </ResponsiveContainer>
+        </Panel>
+      </div>
+      <Panel title="Health indicators" eyebrow="THRESHOLD WATCH">
+        <Table
+          headers={['Indicator', 'Current average', 'Watch threshold', 'Assessment']}
+          rows={[
+            ['Heart rate', '80 bpm', '> 100 bpm', <StatusPill label="WITHIN RANGE" color={THEME.colors.safe} />],
+            ['Body temperature', '36.9 °C', '> 38.0 °C', <StatusPill label="WITHIN RANGE" color={THEME.colors.safe} />],
+            ['Blood oxygen', '97.4%', '< 95%', <StatusPill label="WITHIN RANGE" color={THEME.colors.safe} />],
+          ]}
+        />
+      </Panel>
+    </>
+  );
+}
+
+function AlertsView() {
+  return (
+    <>
+      <div className="mb-5 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Metric label="TOTAL EVENTS" value="127" detail="Within selected time window" color={THEME.colors.accent} icon={<Activity size={18} />} />
+        <Metric label="CRITICAL" value="8" detail="6.3% of all events" color={THEME.colors.critical} icon={<AlertTriangle size={18} />} />
+        <Metric label="ACKNOWLEDGED" value="103" detail="81% response coverage" color={THEME.colors.safe} icon={<ShieldCheck size={18} />} />
+        <Metric label="MEDIAN RESPONSE" value="04:12" detail="Minutes to acknowledgement" color={THEME.colors.high} icon={<Users size={18} />} />
+      </div>
+      <div className="mb-5 grid grid-cols-1 gap-4 xl:grid-cols-[1.4fr_1fr]">
+        <Panel title="Severity over time" eyebrow="EVENT RATE BY PRIORITY">
+          <ResponsiveContainer width="100%" height={290}>
+            <BarChart data={alertTimeline}>
+              <CartesianGrid stroke={THEME.colors.border} strokeDasharray="3 3" />
+              <XAxis dataKey="time" stroke={THEME.colors.textSecondary} />
+              <YAxis stroke={THEME.colors.textSecondary} />
+              <ChartTooltip />
+              <Legend />
+              <Bar dataKey="critical" name="Critical" stackId="a" fill={THEME.colors.critical} />
+              <Bar dataKey="warning" name="Warning" stackId="a" fill={THEME.colors.high} />
+              <Bar dataKey="informational" name="Informational" stackId="a" fill={THEME.colors.accent} />
+            </BarChart>
+          </ResponsiveContainer>
+        </Panel>
+        <Panel title="Event categories" eyebrow="SHARE OF TOTAL ALERTS">
+          <ResponsiveContainer width="100%" height={290}>
+            <PieChart>
+              <Pie data={alertTypes} dataKey="value" nameKey="name" innerRadius={62} outerRadius={100} paddingAngle={3}>
+                {alertTypes.map((entry) => <Cell key={entry.name} fill={entry.color} />)}
+              </Pie>
+              <ChartTooltip />
+              <Legend />
+            </PieChart>
+          </ResponsiveContainer>
+        </Panel>
+      </div>
+      <Panel title="Recent event queue" eyebrow="RESPONSE TRACKING">
+        <Table
+          headers={['Time', 'Unit', 'Event', 'Priority', 'Response state']}
+          rows={alertRows.map((row) => [
+            row.time,
+            row.unit,
+            row.event,
+            <StatusPill
+              label={row.severity}
+              color={row.severity === 'CRITICAL' ? THEME.colors.critical : row.severity === 'HIGH' ? THEME.colors.high : THEME.colors.accent}
+            />,
+            row.state,
+          ])}
+        />
+      </Panel>
+    </>
+  );
+}
+
+function EquipmentView() {
+  return (
+    <>
+      <div className="mb-5 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Metric label="TRACKED ASSETS" value="98" detail="Across 4 equipment classes" icon={<Box size={18} />} />
+        <Metric label="MISSION READY" value="87" detail="88.8% available" color={THEME.colors.safe} icon={<ShieldCheck size={18} />} />
+        <Metric label="MAINTENANCE" value="8" detail="Scheduled or under repair" color={THEME.colors.high} icon={<Activity size={18} />} />
+        <Metric label="UNAVAILABLE" value="3" detail="Requires replacement or service" color={THEME.colors.critical} icon={<AlertTriangle size={18} />} />
+      </div>
+      <div className="mb-5 grid grid-cols-1 gap-4 xl:grid-cols-[1fr_1.5fr]">
+        <Panel title="Asset availability" eyebrow="CURRENT INVENTORY">
+          <ResponsiveContainer width="100%" height={300}>
+            <PieChart>
+              <Pie data={equipmentStatus} dataKey="value" nameKey="name" innerRadius={68} outerRadius={102} paddingAngle={4}>
+                {equipmentStatus.map((entry) => <Cell key={entry.name} fill={entry.color} />)}
+              </Pie>
+              <ChartTooltip />
+              <Legend />
+            </PieChart>
+          </ResponsiveContainer>
+        </Panel>
+        <Panel title="Readiness by class" eyebrow="ASSIGNED / MISSION READY">
+          <ResponsiveContainer width="100%" height={300}>
+            <BarChart data={equipmentRows} layout="vertical" margin={{ left: 18 }}>
+              <CartesianGrid stroke={THEME.colors.border} strokeDasharray="3 3" />
+              <XAxis type="number" stroke={THEME.colors.textSecondary} />
+              <YAxis type="category" dataKey="asset" width={105} stroke={THEME.colors.textSecondary} />
+              <ChartTooltip />
+              <Legend />
+              <Bar dataKey="assigned" name="Assigned" fill={THEME.colors.border} />
+              <Bar dataKey="ready" name="Ready" fill={THEME.colors.accent} />
+            </BarChart>
+          </ResponsiveContainer>
+        </Panel>
+      </div>
+      <Panel title="Asset class inspection" eyebrow="READINESS REGISTER">
+        <Table
+          headers={['Equipment class', 'Assigned', 'Ready', 'Condition rate', 'Status']}
+          rows={equipmentRows.map((row) => [
+            row.asset,
+            row.assigned,
+            row.ready,
+            row.condition,
+            <StatusPill label={Number.parseInt(row.condition, 10) > 90 ? 'READY' : 'INSPECT'} color={Number.parseInt(row.condition, 10) > 90 ? THEME.colors.safe : THEME.colors.high} />,
+          ])}
+        />
+      </Panel>
+    </>
+  );
+}
+
+function UnitsView() {
+  return (
+    <>
+      <div className="mb-5 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Metric label="REPORTING UNITS" value="4 / 4" detail="All field units connected" color={THEME.colors.safe} icon={<Users size={18} />} />
+        <Metric label="FORCE READINESS" value="90%" detail="Weighted unit average" icon={<ShieldCheck size={18} />} />
+        <Metric label="OPEN INCIDENTS" value="14" detail="Across reporting units" color={THEME.colors.high} icon={<AlertTriangle size={18} />} />
+        <Metric label="TOP READINESS" value="Charlie" detail="95% overall readiness" color={THEME.colors.accent} icon={<Activity size={18} />} />
+      </div>
+      <div className="mb-5 grid grid-cols-1 gap-4 xl:grid-cols-[1.6fr_1fr]">
+        <Panel title="Readiness comparison" eyebrow="UNIT SCORE / PERCENT">
+          <ResponsiveContainer width="100%" height={310}>
+            <BarChart data={unitsData}>
+              <CartesianGrid stroke={THEME.colors.border} strokeDasharray="3 3" />
+              <XAxis dataKey="unit" stroke={THEME.colors.textSecondary} />
+              <YAxis domain={[0, 100]} stroke={THEME.colors.textSecondary} />
+              <ChartTooltip />
+              <Legend />
+              <Bar dataKey="personnel" name="Personnel" fill={THEME.colors.accent} />
+              <Bar dataKey="equipment" name="Equipment" fill={THEME.colors.safe} />
+              <Bar dataKey="readiness" name="Overall" fill={THEME.colors.high} />
+            </BarChart>
+          </ResponsiveContainer>
+        </Panel>
+        <Panel title="Incident load" eyebrow="OPEN EVENTS BY UNIT">
+          <div className="space-y-5">
+            {unitsData.map((unit) => (
+              <div key={unit.unit}>
+                <div className="mb-2 flex justify-between text-sm">
+                  <span>{unit.unit}</span>
+                  <span style={{ color: unit.incidents > 3 ? THEME.colors.high : THEME.colors.textSecondary }}>
+                    {unit.incidents} events
+                  </span>
+                </div>
+                <div style={{ height: 5, background: THEME.colors.border }}>
+                  <motion.div
+                    initial={{ width: 0 }}
+                    animate={{ width: `${(unit.incidents / 6) * 100}%` }}
+                    transition={{ duration: 0.6 }}
+                    style={{ height: '100%', background: unit.incidents > 3 ? THEME.colors.high : THEME.colors.accent }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </Panel>
+      </div>
+      <Panel title="Unit status board" eyebrow="PERSONNEL AND EQUIPMENT POSTURE">
+        <UnitTable />
+      </Panel>
+    </>
+  );
+}
+
+function UnitTable() {
+  return (
+    <Table
+      headers={['Unit', 'Open incidents', 'Avg. heart rate', 'Personnel', 'Equipment', 'Readiness']}
+      rows={unitsData.map((unit) => [
+        unit.unit,
+        unit.incidents,
+        `${unit.avgHeartRate} bpm`,
+        `${unit.personnel}%`,
+        `${unit.equipment}%`,
+        <StatusPill label={`${unit.readiness}%`} color={unit.readiness >= 90 ? THEME.colors.safe : THEME.colors.high} />,
+      ])}
+    />
+  );
+}
+
+function StatusPill({ label, color }: { label: string; color: string }) {
+  return (
+    <span
+      className="inline-flex whitespace-nowrap px-2 py-1 text-[10px] font-bold tracking-[0.08em]"
+      style={{ color, border: `1px solid ${color}55`, background: `${color}12` }}
+    >
+      {label}
+    </span>
+  );
+}
+
+export function Analytics({ mode = 'overview' }: AnalyticsProps) {
   const [dateRange, setDateRange] = useState('7d');
+  const page = titles[mode];
 
   return (
     <div style={{ backgroundColor: THEME.colors.background, minHeight: '100vh', color: THEME.colors.text }}>
       <Header />
       <div className="flex">
         <Sidebar />
-        <main className="flex-1 overflow-auto">
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="p-8">
-            {/* Header */}
-            <div className="flex items-start justify-between mb-8 flex-wrap gap-4">
+        <main className="intel-grid min-w-0 flex-1 overflow-auto">
+          <motion.div
+            key={mode}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.24 }}
+            className="p-5 lg:p-8"
+          >
+            <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
               <div>
-                <h1 className="text-3xl font-bold" style={{ color: THEME.colors.accent }}>
-                  Analytics & Reports
+                <div className="mb-2 text-[10px] tracking-[0.2em]" style={{ color: THEME.colors.textSecondary }}>
+                  ANALYTICS / {page.code}
+                </div>
+                <h1 className="text-2xl font-bold lg:text-3xl" style={{ color: THEME.colors.accent }}>
+                  {page.title}
                 </h1>
-                <p className="mt-2" style={{ color: THEME.colors.textSecondary }}>
-                  Health metrics, alerts, and readiness trends across all units.
+                <p className="mt-2 text-sm" style={{ color: THEME.colors.textSecondary }}>
+                  {page.description}
                 </p>
               </div>
-
-              <div className="flex items-center gap-2 flex-wrap">
+              <div className="flex items-center gap-2">
                 <select
+                  aria-label="Analytics time range"
                   value={dateRange}
-                  onChange={(e) => setDateRange(e.target.value)}
-                  className="px-3 py-2 rounded border text-sm flex items-center gap-2"
-                  style={{
-                    backgroundColor: THEME.colors.surface,
-                    borderColor: THEME.colors.border,
-                    color: THEME.colors.text,
-                  }}
+                  onChange={(event) => setDateRange(event.target.value)}
+                  className="border px-3 py-2 text-sm"
+                  style={{ background: THEME.colors.surface, borderColor: THEME.colors.border, color: THEME.colors.text }}
                 >
                   <option value="7d">Last 7 days</option>
                   <option value="30d">Last 30 days</option>
                   <option value="90d">Last 90 days</option>
                 </select>
-
-                <motion.button
-                  whileHover={{ scale: 1.05 }}
-                  className="px-4 py-2 rounded border flex items-center gap-2"
-                  style={{ borderColor: THEME.colors.border, color: THEME.colors.text }}
+                <button
+                  type="button"
+                  className="flex items-center gap-2 border px-3 py-2 text-sm"
+                  style={{ background: THEME.colors.surface, borderColor: THEME.colors.border, color: THEME.colors.text }}
                 >
-                  <Download size={18} />
-                  Export Report
-                </motion.button>
+                  <Download size={16} />
+                  Export
+                </button>
               </div>
             </div>
-
-            {/* KPI Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
-              {[
-                { label: 'Total Alerts', value: '127', trend: '+12%', color: THEME.colors.critical },
-                { label: 'Avg Heart Rate', value: '78 bpm', trend: '+2%', color: THEME.colors.high },
-                { label: 'Equipment Ready', value: '94%', trend: '-1%', color: THEME.colors.safe },
-                { label: 'Unit Readiness', value: '90%', trend: '+3%', color: THEME.colors.accent },
-              ].map((kpi, idx) => (
-                <motion.div
-                  key={idx}
-                  initial={{ opacity: 0, scale: 0.9 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  transition={{ delay: idx * 0.1 }}
-                  className="p-6 rounded-lg border"
-                  style={{
-                    backgroundColor: THEME.colors.surface,
-                    borderColor: THEME.colors.border,
-                  }}
-                >
-                  <p style={{ color: THEME.colors.textSecondary }}>{kpi.label}</p>
-                  <p className="text-2xl font-bold mt-2" style={{ color: kpi.color }}>
-                    {kpi.value}
-                  </p>
-                  <p style={{ color: THEME.colors.textSecondary, fontSize: '0.85rem', marginTop: '8px' }}>
-                    {kpi.trend}
-                  </p>
-                </motion.div>
-              ))}
-            </div>
-
-            {/* Charts Grid */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
-              {/* Alerts Timeline */}
-              <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="p-6 rounded-lg border"
-                style={{
-                  backgroundColor: THEME.colors.surface,
-                  borderColor: THEME.colors.border,
-                }}
-              >
-                <h3 className="text-lg font-bold mb-6" style={{ color: THEME.colors.accent }}>
-                  Alerts Timeline
-                </h3>
-                <ResponsiveContainer width="100%" height={300}>
-                  <BarChart data={timelineData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke={THEME.colors.border} />
-                    <XAxis dataKey="date" stroke={THEME.colors.textSecondary} />
-                    <YAxis stroke={THEME.colors.textSecondary} />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: THEME.colors.surface,
-                        border: `1px solid ${THEME.colors.border}`,
-                        color: THEME.colors.text,
-                      }}
-                    />
-                    <Legend />
-                    <Bar dataKey="alerts" fill={THEME.colors.critical} name="Total Alerts" />
-                    <Bar dataKey="resolved" fill={THEME.colors.safe} name="Resolved" />
-                  </BarChart>
-                </ResponsiveContainer>
-              </motion.div>
-
-              {/* Alert Distribution */}
-              <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.1 }}
-                className="p-6 rounded-lg border"
-                style={{
-                  backgroundColor: THEME.colors.surface,
-                  borderColor: THEME.colors.border,
-                }}
-              >
-                <h3 className="text-lg font-bold mb-6" style={{ color: THEME.colors.accent }}>
-                  Alert Types Distribution
-                </h3>
-                <ResponsiveContainer width="100%" height={300}>
-                  <PieChart>
-                    <Pie
-                      data={alertDistribution}
-                      cx="50%"
-                      cy="50%"
-                      labelLine={false}
-                      label={({ name, value }) => `${name}: ${value}%`}
-                      outerRadius={100}
-                      fill="#8884d8"
-                      dataKey="value"
-                    >
-                      {alertDistribution.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={entry.color} />
-                      ))}
-                    </Pie>
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: THEME.colors.surface,
-                        border: `1px solid ${THEME.colors.border}`,
-                        color: THEME.colors.text,
-                      }}
-                    />
-                  </PieChart>
-                </ResponsiveContainer>
-              </motion.div>
-            </div>
-
-            {/* Unit Performance Table */}
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.2 }}
-              className="rounded-lg border overflow-hidden"
-              style={{ borderColor: THEME.colors.border }}
+            <div
+              className="mb-5 border-l-2 px-3 py-2 text-xs"
+              style={{ borderColor: THEME.colors.high, color: THEME.colors.textSecondary, background: `${THEME.colors.high}0A` }}
             >
-              <div
-                className="p-4 grid grid-cols-4 gap-4 font-semibold text-sm"
-                style={{ backgroundColor: THEME.colors.surfaceLight, color: THEME.colors.accent }}
-              >
-                <div>Unit</div>
-                <div>Incidents</div>
-                <div>Avg Heart Rate</div>
-                <div>Readiness</div>
-              </div>
-
-              <div className="divide-y" style={{ borderColor: THEME.colors.border }}>
-                {unitsData.map((unit, idx) => (
-                  <motion.div
-                    key={idx}
-                    initial={{ opacity: 0, x: -10 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    transition={{ delay: idx * 0.05 }}
-                    whileHover={{ x: 4, scale: 1.01 }}
-                    className="p-4 grid grid-cols-4 gap-4 items-center text-sm hover:opacity-80 cursor-pointer"
-                    style={{ backgroundColor: THEME.colors.surface }}
-                  >
-                    <div style={{ color: THEME.colors.text, fontWeight: '500' }}>{unit.unit}</div>
-                    <div
-                      style={{
-                        color:
-                          unit.incidents > 4
-                            ? THEME.colors.critical
-                            : unit.incidents > 2
-                              ? THEME.colors.high
-                              : THEME.colors.safe,
-                      }}
-                    >
-                      {unit.incidents}
-                    </div>
-                    <div style={{ color: THEME.colors.textSecondary }}>{unit.avgHeartRate} bpm</div>
-                    <div className="flex items-center gap-2">
-                      <div
-                        style={{
-                          height: '4px',
-                          width: '40px',
-                          backgroundColor: THEME.colors.border,
-                          borderRadius: '2px',
-                          overflow: 'hidden',
-                        }}
-                      >
-                        <div
-                          style={{
-                            height: '100%',
-                            width: `${unit.readiness}%`,
-                            backgroundColor: unit.readiness > 90 ? THEME.colors.safe : THEME.colors.high,
-                          }}
-                        />
-                      </div>
-                      <span style={{ color: THEME.colors.text, fontWeight: '500' }}>
-                        {unit.readiness}%
-                      </span>
-                    </div>
-                  </motion.div>
-                ))}
-              </div>
-            </motion.div>
+              DEMONSTRATION ANALYTICS — displayed values are sample data and are not live operational measurements.
+            </div>
+            {mode === 'health' && <HealthView />}
+            {mode === 'alerts' && <AlertsView />}
+            {mode === 'equipment' && <EquipmentView />}
+            {mode === 'units' && <UnitsView />}
+            {mode === 'overview' && <OverviewView />}
           </motion.div>
         </main>
       </div>

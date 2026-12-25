@@ -1,0 +1,40 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "data": {
+      ".read": "auth != null && (auth.token.operator === true || auth.token.admin === true)"
+    },
+    "telemetry": {
+      ".read": "auth != null && (auth.token.operator === true || auth.token.admin === true)",
+      "$deviceId": {
+        "latest": {
+          ".read": "auth != null && (auth.token.operator === true || auth.token.admin === true)"
+        },
+        "events": {
+          ".read": "auth != null && auth.token.admin === true"
+        }
+      }
+    },
+    "telemetryEvents": {
+      ".read": "auth != null && auth.token.admin === true",
+      "$deviceId": {
+        ".read": "auth != null && auth.token.admin === true",
+        ".indexOn": ["sequence"]
+      }
+    },
+    "predictions": {
+      "$deviceId": {
+        ".read": "auth != null && (auth.token.operator === true || auth.token.admin === true)"
+      }
+    },
+    "admin": {
+      ".read": "auth != null && auth.token.admin === true",
+      ".write": "auth != null && auth.token.admin === true",
+      "soldiers": {
+        ".read": "auth != null && (auth.token.operator === true || auth.token.admin === true)",
+        ".write": "auth != null && auth.token.admin === true"
+      }
+    }
+  }
+}

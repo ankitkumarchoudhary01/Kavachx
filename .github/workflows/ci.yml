@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - run: npm ci
+      - run: npm ci --prefix functions
+      - run: python -m pip install -r requirements.txt
+      - run: npm audit --omit=dev
+      - run: npm --prefix functions audit --omit=dev
+      - run: npm run build
+      - run: npx eslint src/App.tsx src/admin/AdminLayout.tsx src/admin/pages/AdminDashboard.tsx src/admin/pages/AdminLiveFeed.tsx src/admin/pages/AdminMap.tsx src/admin/pages/AdminPanicLogs.tsx src/components/layout/Header.tsx src/components/panic/PanicAlertOverlay.tsx src/pages/Settings.tsx src/pages/SoldierDetail.tsx src/pages/SoldierHealthDashboard.tsx
+      - run: npm run functions:test
+      - run: npm run test:python
+      - run: npm run test:rules

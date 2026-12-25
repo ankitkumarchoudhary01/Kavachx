@@ -12,6 +12,27 @@ dist
 dist-ssr
 *.local
 
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+**/serviceAccountKey.json
+**/*service-account*.json
+*.pem
+*.key
+.firebase/
+firebase-debug.log
+ui-debug.log
+functions/lib/
+functions/node_modules/
+src/Predictions/__pycache__/
+src/Predictions/*.py[cod]
+**/__pycache__/
+*.tsbuildinfo
+src/**/*.d.ts
+!src/vite-env.d.ts
+src/Predictions/emergency_model.pkl
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

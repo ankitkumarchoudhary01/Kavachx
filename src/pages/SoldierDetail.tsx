@@ -1,184 +1,171 @@
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { ArrowLeft, Download, Share2, AlertCircle, TrendingUp, TrendingDown } from 'lucide-react';
+
+import {
+  ArrowLeft,
+  Download,
+  Share2,
+  AlertCircle,
+} from 'lucide-react';
+
+import { onValue, ref } from 'firebase/database';
+import { db } from '../config/firebase';
+
+import { normalizeSoldier } from '../utils/normalizeSoldier';
+import { parseAdminPersonnelDirectory } from '../utils/personnel';
+
 import { THEME } from '../config/theme';
+
 import { Header } from '../components/layout/Header';
 import { Sidebar } from '../components/layout/Sidebar';
+
 import { VitalSignsCard } from '../components/soldier/VitalSignsCard';
-import { EquipmentStatus } from '../components/soldier/EquipmentStatus';
+
 import type { Soldier } from '../types/soldier';
-import {
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  Legend,
-} from 'recharts';
 
-// Mock soldiers database
-const mockSoldiers: Record<string, Soldier> = {
-  '1': {
-    id: '1',
-    name: 'John Smith',
-    rank: 'SGT',
-    unit: 'Alpha Squad',
-    status: 'healthy',
-    vitalSigns: {
-      heartRate: 75,
-      bodyTemperature: 37.2,
-      bloodOxygen: 98,
-      bloodPressure: { systolic: 120, diastolic: 80 },
-      respirationRate: 16,
-      timestamp: new Date(),
-    },
-    equipment: [
-      { id: '1', name: 'Assault Rifle', type: 'weapon', status: 'ready', location: 'Holster', lastChecked: new Date() },
-      { id: '2', name: 'Ammunition', type: 'ammo', status: 'ready', location: 'Vest', lastChecked: new Date() },
-      { id: '3', name: 'Body Armor', type: 'gear', status: 'ready', location: 'Torso', lastChecked: new Date() },
-      { id: '4', name: 'Medical Kit', type: 'medical', status: 'ready', location: 'Backpack', lastChecked: new Date() },
-    ],
-    location: { latitude: 40.7128, longitude: -74.006, altitude: 10 },
-    missionTime: 245,
-    fatigueLevel: 35,
-    hydrationLevel: 75,
-    lastUpdate: new Date(),
-  },
-  '2': {
-    id: '2',
-    name: 'Maria Johnson',
-    rank: 'CPL',
-    unit: 'Bravo Squad',
-    status: 'warning',
-    vitalSigns: {
-      heartRate: 105,
-      bodyTemperature: 38.1,
-      bloodOxygen: 96,
-      bloodPressure: { systolic: 135, diastolic: 85 },
-      respirationRate: 22,
-      timestamp: new Date(),
-    },
-    equipment: [
-      { id: '5', name: 'Assault Rifle', type: 'weapon', status: 'ready', location: 'Holster', lastChecked: new Date() },
-      { id: '6', name: 'Ammunition', type: 'ammo', status: 'damaged', location: 'Vest', lastChecked: new Date() },
-      { id: '7', name: 'Body Armor', type: 'gear', status: 'ready', location: 'Torso', lastChecked: new Date() },
-      { id: '8', name: 'Radio', type: 'communication', status: 'ready', location: 'Backpack', lastChecked: new Date() },
-    ],
-    location: { latitude: 35.6762, longitude: 139.6503, altitude: 15 },
-    missionTime: 310,
-    fatigueLevel: 65,
-    hydrationLevel: 45,
-    lastUpdate: new Date(),
-  },
-  '3': {
-    id: '3',
-    name: 'Michael Chen',
-    rank: 'PVT',
-    unit: 'Alpha Squad',
-    status: 'critical',
-    vitalSigns: {
-      heartRate: 125,
-      bodyTemperature: 39.5,
-      bloodOxygen: 93,
-      bloodPressure: { systolic: 145, diastolic: 92 },
-      respirationRate: 28,
-      timestamp: new Date(),
-    },
-    equipment: [
-      { id: '9', name: 'Assault Rifle', type: 'weapon', status: 'missing', location: 'Unknown', lastChecked: new Date() },
-      { id: '10', name: 'Ammunition', type: 'ammo', status: 'ready', location: 'Vest', lastChecked: new Date() },
-      { id: '11', name: 'Body Armor', type: 'gear', status: 'damaged', location: 'Torso', lastChecked: new Date() },
-      { id: '12', name: 'Medical Kit', type: 'medical', status: 'ready', location: 'Backpack', lastChecked: new Date() },
-    ],
-    location: { latitude: 48.8566, longitude: 2.3522, altitude: 20 },
-    missionTime: 420,
-    fatigueLevel: 92,
-    hydrationLevel: 20,
-    lastUpdate: new Date(),
-  },
-  '4':{
-    id: '4',
-    name: 'Sarah Williams',
-    rank: 'SGT',
-    unit: 'Charlie Squad',
-    status: 'healthy',
-    vitalSigns: {
-      heartRate: 68,
-      bodyTemperature: 36.8,
-      bloodOxygen: 99,
-      bloodPressure: { systolic: 118, diastolic: 78 },
-      respirationRate: 14,
-      timestamp: new Date(),
-    },
-    equipment: [
-      { id: '13', name: 'Rifle', type: 'weapon', status: 'ready', location: 'Holster', lastChecked: new Date() },
-      { id: '14', name: 'Ammunition', type: 'ammo', status: 'ready', location: 'Vest', lastChecked: new Date() },
-      { id: '15', name: 'Body Armor', type: 'gear', status: 'ready', location: 'Torso', lastChecked: new Date() },
-      { id: '16', name: 'GPS Device', type: 'communication', status: 'ready', location: 'Backpack', lastChecked: new Date() },
-    ],
-    location: { latitude: 2.5074, longitude: -51.1278, altitude: 12 },
-    missionTime: 180,
-    fatigueLevel: 28,
-    hydrationLevel: 88,
-    lastUpdate: new Date(),
-  },
-};
-
-const vitalsHistory = [
-  { time: '08:00', hr: 68, temp: 36.8, o2: 99 },
-  { time: '09:00', hr: 72, temp: 36.9, o2: 98 },
-  { time: '10:00', hr: 75, temp: 37.1, o2: 98 },
-  { time: '11:00', hr: 78, temp: 37.2, o2: 97 },
-  { time: '12:00', hr: 75, temp: 37.2, o2: 98 },
-  { time: '13:00', hr: 73, temp: 37.1, o2: 98 },
-  { time: '14:00', hr: 75, temp: 37.2, o2: 98 },
-];
+const formatSensorValue = (value: number, decimalPlaces = 0): string =>
+  Number.isFinite(value) ? value.toFixed(decimalPlaces) : 'N/A';
 
 export function SoldierDetail() {
   const { id } = useParams<{ id: string }>();
-  const navigate = useNavigate();
-  const [soldier, setSoldier] = useState<Soldier | null>(null);
 
+  const navigate = useNavigate();
+
+  const [soldier, setSoldier] = useState<Soldier | null>(null);
+  const [loadedId, setLoadedId] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const loading = Boolean(id && loadedId !== id);
+
+  // Firebase realtime listener
   useEffect(() => {
-    if (id && mockSoldiers[id]) {
-      setSoldier(mockSoldiers[id]);
-    }
+    if (!id) return;
+
+    let canonicalSoldier: Soldier | null = null;
+    let legacySoldier: Soldier | null = null;
+    let personnelProfile: Soldier['profile'] | null = null;
+    let canonicalReady = false;
+    let legacyReady = false;
+    let canonicalFailed = false;
+    let legacyFailed = false;
+    const publish = () => {
+      const current = canonicalSoldier ?? legacySoldier;
+      setSoldier(current
+        ? {
+            ...current,
+            profile: personnelProfile ?? undefined,
+            name: personnelProfile?.name ?? current.name,
+            rank: personnelProfile?.rank ?? current.rank,
+            unit: personnelProfile?.unit ?? current.unit,
+          }
+        : null);
+      if (canonicalReady && legacyReady) {
+        setLoadError(
+          canonicalFailed && legacyFailed
+            ? 'Unable to load telemetry. Check your account permissions and data connection.'
+            : null
+        );
+        setLoadedId(id);
+      }
+    };
+
+    const unsubscribeCanonical = onValue(
+      ref(db, `telemetry/${id}/latest`),
+      (snapshot) => {
+        const raw = snapshot.val();
+        canonicalSoldier = raw ? normalizeSoldier(raw, id) : null;
+        canonicalFailed = false;
+        canonicalReady = true;
+        publish();
+      },
+      (error) => {
+        console.error('Unable to read canonical soldier telemetry:', error);
+        canonicalFailed = true;
+        canonicalReady = true;
+        publish();
+      }
+    );
+    const unsubscribeLegacy = onValue(
+      ref(db, `data/${id}/Info/Latest`),
+      (snapshot) => {
+        const raw = snapshot.val();
+        legacySoldier = raw ? normalizeSoldier(raw, id) : null;
+        legacyFailed = false;
+        legacyReady = true;
+        publish();
+      },
+      (error) => {
+        console.error('Unable to read legacy soldier telemetry:', error);
+        legacyFailed = true;
+        legacyReady = true;
+        publish();
+      }
+    );
+    const unsubscribePersonnel = onValue(
+      ref(db, 'admin/soldiers'),
+      (snapshot) => {
+        personnelProfile = parseAdminPersonnelDirectory(snapshot.val())[id] ?? null;
+        setProfileError(null);
+        publish();
+      },
+      (error) => {
+        console.error('Unable to read soldier personnel profile:', error);
+        setProfileError('Personnel details are unavailable. Check Firebase permissions and connectivity.');
+      }
+    );
+
+    return () => {
+      unsubscribeCanonical();
+      unsubscribeLegacy();
+      unsubscribePersonnel();
+    };
   }, [id]);
 
-  useEffect(() => {
-    if (!soldier) return;
+  if (!id) {
+    return <p role="alert">Soldier ID is missing.</p>;
+  }
 
-    const timer = setInterval(() => {
-      setSoldier((prev) =>
-        prev
-          ? {
-              ...prev,
-              vitalSigns: {
-                ...prev.vitalSigns,
-                heartRate: prev.vitalSigns.heartRate + Math.floor((Math.random() - 0.5) * 6),
-                bodyTemperature: prev.vitalSigns.bodyTemperature + (Math.random() - 0.5) * 0.2,
-                timestamp: new Date(),
-              },
-              fatigueLevel: Math.min(100, prev.fatigueLevel + Math.random()),
-              hydrationLevel: Math.max(0, prev.hydrationLevel - Math.random() * 0.5),
-            }
-          : null
-      );
-    }, 3000);
-    return () => clearInterval(timer);
-  }, [soldier]);
-
-  if (!soldier) {
+  // Loading State
+  if (loading) {
     return (
-      <div style={{ backgroundColor: THEME.colors.background, minHeight: '100vh', color: THEME.colors.text }}>
+      <div
+        style={{
+          backgroundColor: THEME.colors.background,
+          minHeight: '100vh',
+          color: THEME.colors.text,
+        }}
+      >
         <Header />
+
         <div className="flex">
           <Sidebar />
+
           <main className="flex-1 flex items-center justify-center">
-            <p>Soldier not found</p>
+            <p>Loading soldier data...</p>
+          </main>
+        </div>
+      </div>
+    );
+  }
+
+  // No Soldier
+  if (!soldier) {
+    return (
+      <div
+        style={{
+          backgroundColor: THEME.colors.background,
+          minHeight: '100vh',
+          color: THEME.colors.text,
+        }}
+      >
+        <Header />
+
+        <div className="flex">
+          <Sidebar />
+
+          <main className="flex-1 flex items-center justify-center">
+            <p role={loadError ? 'alert' : undefined}>{loadError ?? 'Soldier not found'}</p>
           </main>
         </div>
       </div>
@@ -186,13 +173,52 @@ export function SoldierDetail() {
   }
 
   return (
-    <div style={{ backgroundColor: THEME.colors.background, minHeight: '100vh', color: THEME.colors.text }}>
+    <div
+      style={{
+        backgroundColor: THEME.colors.background,
+        minHeight: '100vh',
+        color: THEME.colors.text,
+      }}
+    >
       <Header />
+
       <div className="flex">
         <Sidebar />
+
         <main className="flex-1 overflow-auto">
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="p-8">
-            {/* Header with back button */}
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            className="p-8"
+          >
+            {soldier.dataState !== 'online' && (
+              <div
+                role="status"
+                className="mb-5 border-l-2 px-4 py-3 text-sm"
+                style={{
+                  borderColor: THEME.colors.high,
+                  background: `${THEME.colors.high}0A`,
+                  color: THEME.colors.textSecondary,
+                }}
+              >
+                This reading is {soldier.dataState} and is not verified as live telemetry. Do not use it as an operational alert.
+              </div>
+            )}
+            {profileError && (
+              <div
+                role="status"
+                className="mb-5 border-l-2 px-4 py-3 text-sm"
+                style={{
+                  borderColor: THEME.colors.high,
+                  background: `${THEME.colors.high}0A`,
+                  color: THEME.colors.textSecondary,
+                }}
+              >
+                {profileError}
+              </div>
+            )}
+
+            {/* Header */}
             <div className="flex items-center justify-between mb-6">
               <div className="flex items-center gap-3">
                 <button
@@ -202,27 +228,44 @@ export function SoldierDetail() {
                 >
                   <ArrowLeft size={24} />
                 </button>
+
                 <div>
-                  <h1 className="text-3xl font-bold" style={{ color: THEME.colors.accent }}>
-                    {soldier.rank} {soldier.name}
+                  <h1
+                    className="text-3xl font-bold"
+                    style={{ color: THEME.colors.accent }}
+                  >
+                    {soldier.profile?.name ?? soldier.name}
                   </h1>
-                  <p style={{ color: THEME.colors.textSecondary }}>{soldier.unit}</p>
+
+                  <p style={{ color: THEME.colors.textSecondary }}>
+                    {soldier.profile
+                      ? `${soldier.profile.rank ?? 'Rank not provided'} · ${soldier.profile.unit ?? 'Unit not provided'}`
+                      : `${soldier.unit || 'Field Unit'} · Personnel not assigned`}
+                  </p>
                 </div>
               </div>
 
+              {/* Buttons */}
               <div className="flex items-center gap-2">
                 <motion.button
                   whileHover={{ scale: 1.05 }}
                   className="px-4 py-2 rounded border flex items-center gap-2"
-                  style={{ borderColor: THEME.colors.border, color: THEME.colors.text }}
+                  style={{
+                    borderColor: THEME.colors.border,
+                    color: THEME.colors.text,
+                  }}
                 >
                   <Download size={18} />
                   Export
                 </motion.button>
+
                 <motion.button
                   whileHover={{ scale: 1.05 }}
                   className="px-4 py-2 rounded border flex items-center gap-2"
-                  style={{ borderColor: THEME.colors.border, color: THEME.colors.text }}
+                  style={{
+                    borderColor: THEME.colors.border,
+                    color: THEME.colors.text,
+                  }}
                 >
                   <Share2 size={18} />
                   Share
@@ -230,12 +273,46 @@ export function SoldierDetail() {
               </div>
             </div>
 
-            {/* Current Vitals */}
+            {soldier.profile && (
+              <section
+                className="intel-panel mb-8 p-5"
+                aria-labelledby="personnel-profile-heading"
+              >
+                <h2
+                  id="personnel-profile-heading"
+                  className="mb-4 text-lg font-bold"
+                  style={{ color: THEME.colors.accent }}
+                >
+                  Personnel Profile
+                </h2>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {[
+                    { label: 'Device ID', value: id },
+                    { label: 'Age', value: soldier.profile.age !== undefined ? `${soldier.profile.age}` : 'Not provided' },
+                    { label: 'Rank', value: soldier.profile.rank ?? 'Not provided' },
+                    { label: 'Unit', value: soldier.profile.unit ?? 'Not provided' },
+                    { label: 'Specialty', value: soldier.profile.specialty ?? 'Not provided' },
+                    { label: 'Assignment', value: soldier.profile.assignment ?? 'Not provided' },
+                  ].map((item) => (
+                    <div key={item.label}>
+                      <div className="text-xs" style={{ color: THEME.colors.textSecondary }}>{item.label}</div>
+                      <div className="font-semibold">{item.value}</div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* Vital Signs Card */}
             <div className="mb-8">
-              <VitalSignsCard vitalSigns={soldier.vitalSigns} soldierName={soldier.name} />
+              <VitalSignsCard
+                vitalSigns={soldier.vitalSigns}
+                soldierName={soldier.name}
+                status={soldier.status}
+              />
             </div>
 
-            {/* Vitals History Chart */}
+            {/* Sensor Data */}
             <motion.div
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
@@ -245,208 +322,317 @@ export function SoldierDetail() {
                 borderColor: THEME.colors.border,
               }}
             >
-              <h3 className="text-lg font-bold mb-6" style={{ color: THEME.colors.accent }}>
-                Vitals History (24 Hours)
+              <h3
+                className="text-lg font-bold mb-6"
+                style={{ color: THEME.colors.accent }}
+              >
+                {soldier.dataState === 'online' ? 'Real-time Sensor Data' : 'Recorded Sensor Data (Unverified)'}
               </h3>
-              <ResponsiveContainer width="100%" height={350}>
-                <LineChart data={vitalsHistory}>
-                  <CartesianGrid strokeDasharray="3 3" stroke={THEME.colors.border} />
-                  <XAxis dataKey="time" stroke={THEME.colors.textSecondary} />
-                  <YAxis stroke={THEME.colors.textSecondary} />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: THEME.colors.surface,
-                      border: `1px solid ${THEME.colors.border}`,
-                      color: THEME.colors.text,
-                    }}
-                  />
-                  <Legend />
-                  <Line
-                    type="monotone"
-                    dataKey="hr"
-                    stroke={THEME.colors.critical}
-                    name="Heart Rate (bpm)"
-                    strokeWidth={2}
-                  />
-                  <Line
-                    type="monotone"
-                    dataKey="temp"
-                    stroke={THEME.colors.high}
-                    name="Temp (°C)"
-                    strokeWidth={2}
-                  />
-                  <Line
-                    type="monotone"
-                    dataKey="o2"
-                    stroke={THEME.colors.safe}
-                    name="SpO₂ (%)"
-                    strokeWidth={2}
-                  />
-                </LineChart>
-              </ResponsiveContainer>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                {/* Heart Rate */}
+                <div>
+                  <p style={{ color: THEME.colors.textSecondary }}>
+                    ❤️ Heart Rate
+                  </p>
+
+                  <p className="text-2xl font-bold">
+                    {formatSensorValue(soldier.sensorData.heartRate)}{Number.isFinite(soldier.sensorData.heartRate) ? ' bpm' : ''}
+                  </p>
+                </div>
+
+                {/* Temperature */}
+                <div>
+                  <p style={{ color: THEME.colors.textSecondary }}>
+                    🌡️ Temperature
+                  </p>
+
+                  <p className="text-2xl font-bold">
+                    {formatSensorValue(soldier.sensorData.temp, 2)}{Number.isFinite(soldier.sensorData.temp) ? '°C' : ''}
+                  </p>
+                </div>
+
+                {/* SpO2 */}
+                <div>
+                  <p style={{ color: THEME.colors.textSecondary }}>
+                    💨 SpO₂
+                  </p>
+
+                  <p className="text-2xl font-bold">
+                    {formatSensorValue(soldier.sensorData.spo2)}{Number.isFinite(soldier.sensorData.spo2) ? '%' : ''}
+                  </p>
+                </div>
+
+                {/* Accelerometer */}
+                <div>
+                  <p style={{ color: THEME.colors.textSecondary }}>
+                    📱 AX
+                  </p>
+
+                  <p className="font-bold">
+                    {formatSensorValue(soldier.sensorData.ax)}
+                  </p>
+                </div>
+
+                <div>
+                  <p style={{ color: THEME.colors.textSecondary }}>
+                    📱 AY
+                  </p>
+
+                  <p className="font-bold">
+                    {formatSensorValue(soldier.sensorData.ay)}
+                  </p>
+                </div>
+
+                <div>
+                  <p style={{ color: THEME.colors.textSecondary }}>
+                    📱 AZ
+                  </p>
+
+                  <p className="font-bold">
+                    {formatSensorValue(soldier.sensorData.az)}
+                  </p>
+                </div>
+
+                {/* Gyroscope */}
+                <div>
+                  <p style={{ color: THEME.colors.textSecondary }}>
+                    🔄 GXR
+                  </p>
+
+                  <p className="font-bold">
+                    {formatSensorValue(soldier.sensorData.gxr)}
+                  </p>
+                </div>
+
+                <div>
+                  <p style={{ color: THEME.colors.textSecondary }}>
+                    🔄 GYR
+                  </p>
+
+                  <p className="font-bold">
+                    {formatSensorValue(soldier.sensorData.gyr)}
+                  </p>
+                </div>
+
+                <div>
+                  <p style={{ color: THEME.colors.textSecondary }}>
+                    🔄 GZR
+                  </p>
+
+                  <p className="font-bold">
+                    {formatSensorValue(soldier.sensorData.gzr)}
+                  </p>
+                </div>
+
+                {/* GPS */}
+                <div>
+                  <p style={{ color: THEME.colors.textSecondary }}>
+                    📍 Latitude
+                  </p>
+
+                  <p className="font-bold">
+                    {Number.isFinite(soldier.sensorData.lat) ? soldier.sensorData.lat.toFixed(6) : 'N/A'}
+                  </p>
+                </div>
+
+                <div>
+                  <p style={{ color: THEME.colors.textSecondary }}>
+                    📍 Longitude
+                  </p>
+
+                  <p className="font-bold">
+                    {Number.isFinite(soldier.sensorData.lon) ? soldier.sensorData.lon.toFixed(6) : 'N/A'}
+                  </p>
+                </div>
+
+                <div>
+                  <p style={{ color: THEME.colors.textSecondary }}>
+                    ⛰️ Altitude
+                  </p>
+
+                  <p className="font-bold">
+                    {Number.isFinite(soldier.sensorData.alt) ? `${soldier.sensorData.alt.toFixed(2)} m` : 'N/A'}
+                  </p>
+                </div>
+              </div>
+
+              {/* Timestamp */}
+              <div className="mt-6">
+                <p style={{ color: THEME.colors.textSecondary }}>
+                  🕒 Last Update
+                </p>
+
+                <p className="font-bold">
+                  {soldier.sensorData.timestamp instanceof Date && soldier.sensorData.timestamp.getTime() > 0
+                    ? soldier.sensorData.timestamp.toLocaleString()
+                    : 'N/A'}
+                </p>
+              </div>
+
+              {/* Panic Status */}
+              {soldier.sensorData?.panic && (
+                <div
+                  style={{
+                    marginTop: '20px',
+                    padding: '12px',
+                    backgroundColor: `${THEME.colors.critical}20`,
+                    borderRadius: '8px',
+                    color: THEME.colors.critical,
+                    fontWeight: 'bold',
+                    textAlign: 'center',
+                  }}
+                >
+                  🚨 PANIC BUTTON ACTIVATED
+                </div>
+              )}
             </motion.div>
 
-            {/* Equipment & Mission Status */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
-              <EquipmentStatus equipment={soldier.equipment} soldierName={soldier.name} />
-
-              {/* Mission & Readiness */}
-              <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="p-6 rounded-lg border"
-                style={{
-                  backgroundColor: THEME.colors.surface,
-                  borderColor: THEME.colors.border,
-                }}
+            {/* Mission & Readiness */}
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="p-6 rounded-lg border"
+              style={{
+                backgroundColor: THEME.colors.surface,
+                borderColor: THEME.colors.border,
+              }}
+            >
+              <h3
+                className="text-lg font-bold mb-6"
+                style={{ color: THEME.colors.accent }}
               >
-                <h3 className="text-lg font-bold mb-6" style={{ color: THEME.colors.accent }}>
-                  Mission & Readiness
-                </h3>
+                Mission & Readiness
+              </h3>
 
-                <div className="space-y-5">
-                  {/* Mission Time */}
-                  <div>
-                    <div className="flex justify-between mb-2">
-                      <span style={{ color: THEME.colors.textSecondary }}>Mission Time</span>
-                      <span style={{ color: THEME.colors.text, fontWeight: 'bold' }}>
-                        {soldier.missionTime} min
-                      </span>
-                    </div>
-                    <div
+              <div className="space-y-5">
+                {/* Fatigue */}
+                <div>
+                  <div className="flex justify-between mb-2">
+                    <span style={{ color: THEME.colors.textSecondary }}>
+                      Fatigue Level
+                    </span>
+
+                    <span
                       style={{
-                        height: '8px',
-                        backgroundColor: THEME.colors.border,
-                        borderRadius: '4px',
-                        overflow: 'hidden',
+                        color: THEME.colors.high,
+                        fontWeight: 'bold',
                       }}
                     >
-                      <motion.div
-                        initial={{ width: 0 }}
-                        animate={{ width: `${(soldier.missionTime / 480) * 100}%` }}
-                        transition={{ duration: 0.5 }}
-                        style={{
-                          height: '100%',
-                          backgroundColor: THEME.colors.accent,
-                        }}
-                      />
-                    </div>
+                      {Number.isFinite(soldier.fatigueLevel) ? `${soldier.fatigueLevel.toFixed(0)}%` : 'Not measured'}
+                    </span>
                   </div>
 
-                  {/* Fatigue Level */}
-                  <div>
-                    <div className="flex justify-between mb-2">
-                      <span style={{ color: THEME.colors.textSecondary }}>Fatigue Level</span>
-                      <span
-                        style={{
-                          color:
-                            soldier.fatigueLevel > 70
-                              ? THEME.colors.critical
-                              : soldier.fatigueLevel > 50
-                                ? THEME.colors.high
-                                : THEME.colors.safe,
-                          fontWeight: 'bold',
-                        }}
-                      >
-                        {soldier.fatigueLevel.toFixed(0)}%
-                      </span>
-                    </div>
-                    <div
-                      style={{
-                        height: '8px',
-                        backgroundColor: THEME.colors.border,
-                        borderRadius: '4px',
-                        overflow: 'hidden',
-                      }}
-                    >
-                      <motion.div
-                        initial={{ width: 0 }}
-                        animate={{ width: `${soldier.fatigueLevel}%` }}
-                        transition={{ duration: 0.5 }}
-                        style={{
-                          height: '100%',
-                          backgroundColor:
-                            soldier.fatigueLevel > 70
-                              ? THEME.colors.critical
-                              : soldier.fatigueLevel > 50
-                                ? THEME.colors.high
-                                : THEME.colors.safe,
-                        }}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Hydration Level */}
-                  <div>
-                    <div className="flex justify-between mb-2">
-                      <span style={{ color: THEME.colors.textSecondary }}>Hydration Level</span>
-                      <span
-                        style={{
-                          color:
-                            soldier.hydrationLevel < 40
-                              ? THEME.colors.critical
-                              : soldier.hydrationLevel < 60
-                                ? THEME.colors.high
-                                : THEME.colors.safe,
-                          fontWeight: 'bold',
-                        }}
-                      >
-                        {soldier.hydrationLevel.toFixed(0)}%
-                      </span>
-                    </div>
-                    <div
-                      style={{
-                        height: '8px',
-                        backgroundColor: THEME.colors.border,
-                        borderRadius: '4px',
-                        overflow: 'hidden',
-                      }}
-                    >
-                      <motion.div
-                        initial={{ width: 0 }}
-                        animate={{ width: `${soldier.hydrationLevel}%` }}
-                        transition={{ duration: 0.5 }}
-                        style={{
-                          height: '100%',
-                          backgroundColor:
-                            soldier.hydrationLevel < 40
-                              ? THEME.colors.critical
-                              : soldier.hydrationLevel < 60
-                                ? THEME.colors.high
-                                : THEME.colors.safe,
-                        }}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Recommendations */}
-                  <motion.div
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    transition={{ delay: 0.3 }}
-                    className="p-4 rounded border mt-4"
+                  <div
                     style={{
-                      backgroundColor: THEME.colors.surfaceLight,
-                      borderColor: THEME.colors.border,
+                      height: '8px',
+                      backgroundColor: THEME.colors.border,
+                      borderRadius: '4px',
+                      overflow: 'hidden',
                     }}
                   >
-                    <div className="flex items-start gap-2">
-                      <AlertCircle size={18} style={{ color: THEME.colors.high, marginTop: 2 }} />
-                      <div>
-                        <p style={{ color: THEME.colors.text, fontSize: '0.9rem', fontWeight: '500' }}>
-                          Recommended Actions
-                        </p>
-                        <ul style={{ color: THEME.colors.textSecondary, fontSize: '0.85rem', marginTop: '8px' }} className="space-y-1">
-                          <li>• Increase water intake - hydration at 75%</li>
-                          <li>• Monitor fatigue levels - approaching threshold</li>
-                          <li>• Continue current mission tempo</li>
-                        </ul>
-                      </div>
-                    </div>
-                  </motion.div>
+                    <motion.div
+                      initial={{ width: 0 }}
+                      animate={{
+                        width: `${Number.isFinite(soldier.fatigueLevel) ? soldier.fatigueLevel : 0}%`,
+                      }}
+                      transition={{ duration: 0.5 }}
+                      style={{
+                        height: '100%',
+                        backgroundColor: THEME.colors.high,
+                      }}
+                    />
+                  </div>
                 </div>
-              </motion.div>
-            </div>
+
+                {/* Hydration */}
+                <div>
+                  <div className="flex justify-between mb-2">
+                    <span style={{ color: THEME.colors.textSecondary }}>
+                      Hydration Level
+                    </span>
+
+                    <span
+                      style={{
+                        color: THEME.colors.safe,
+                        fontWeight: 'bold',
+                      }}
+                    >
+                      {Number.isFinite(soldier.hydrationLevel) ? `${soldier.hydrationLevel.toFixed(0)}%` : 'Not measured'}
+                    </span>
+                  </div>
+
+                  <div
+                    style={{
+                      height: '8px',
+                      backgroundColor: THEME.colors.border,
+                      borderRadius: '4px',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    <motion.div
+                      initial={{ width: 0 }}
+                      animate={{
+                        width: `${Number.isFinite(soldier.hydrationLevel) ? soldier.hydrationLevel : 0}%`,
+                      }}
+                      transition={{ duration: 0.5 }}
+                      style={{
+                        height: '100%',
+                        backgroundColor: THEME.colors.safe,
+                      }}
+                    />
+                  </div>
+                </div>
+
+                {/* Recommendations */}
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  transition={{ delay: 0.3 }}
+                  className="p-4 rounded border mt-4"
+                  style={{
+                    backgroundColor: THEME.colors.surfaceLight,
+                    borderColor: THEME.colors.border,
+                  }}
+                >
+                  <div className="flex items-start gap-2">
+                    <AlertCircle
+                      size={18}
+                      style={{
+                        color: THEME.colors.high,
+                        marginTop: 2,
+                      }}
+                    />
+
+                    <div>
+                      <p
+                        style={{
+                          color: THEME.colors.text,
+                          fontSize: '0.9rem',
+                          fontWeight: '500',
+                        }}
+                      >
+                        Recommended Actions
+                      </p>
+
+                      <ul
+                        style={{
+                          color: THEME.colors.textSecondary,
+                          fontSize: '0.85rem',
+                          marginTop: '8px',
+                        }}
+                        className="space-y-1"
+                      >
+                        <li>• Monitor live vitals continuously</li>
+                        <li>• Ensure hydration is maintained</li>
+                        <li>• Verify GPS signal stability</li>
+                        <li>• Observe panic status regularly</li>
+                      </ul>
+                    </div>
+                  </div>
+                </motion.div>
+              </div>
+            </motion.div>
           </motion.div>
         </main>
       </div>
