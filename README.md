@@ -12,9 +12,8 @@ Kavach-X is a Firebase-backed soldier health and equipment monitoring prototype.
 - Firebase Authentication role checks and Realtime Database rules.
 - A separately deployed HTTPS telemetry ingestion function that authenticates devices and validates incoming measurements.
 
-## IDEX Open Challenge proposal
 
-### Proposed solution
+### Solution
 
 Soldiers operating in extreme and remote environments, especially high-altitude glacial regions, face harsh weather, limited communications, and delayed access to medical assistance. A fall, injury, or sudden health emergency may go unnoticed if the soldier cannot call for help.
 
@@ -35,7 +34,7 @@ Vest sensors + panic button + GPS
 
 The current web application and backend paths documented below are the software proof of concept. This repository does not currently include ESP32 firmware, LoRa gateway firmware, hardware wiring diagrams, or field-trial results. Its Firebase HTTPS ingestion path is not itself a LoRa or offline receiver.
 
-### Proposed technologies
+### Technologies
 
 | Technology | Intended role |
 | --- | --- |
@@ -48,7 +47,7 @@ The current web application and backend paths documented below are the software 
 | Panic button | Manual emergency trigger independent of the AI/ML prediction. |
 | Python and scikit-learn Random Forest | Proposed sensor anomaly/emergency analysis. The proposal describes ten sensor input parameters; see the current implementation distinction under [Forecasting](#forecasting). |
 
-### Proposed deliverables and repository status
+### Repository status
 
 | Deliverable | Intended contents | Current repository status |
 | --- | --- | --- |
